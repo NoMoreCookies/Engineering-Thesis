@@ -1,0 +1,173 @@
+# Projekt inżynierski — wersja modułowa (R + RDS)
+
+**Źródło:** `referencja/raport_oryginalny.Rmd`, niezmieniona kopia pełnej wersji.
+**Cel migracji:** ta sama metodologia i te same obliczenia, ale bez ponownego dopasowywania modeli podczas edycji wykresów, tekstu lub tabel.
+
+## 1. Co znajduje się w projekcie
+
+| Etap | Obliczenia | Renderowanie | Wynik cache | Zakres |
+|---|---|---|---|---|
+| 01_dane | `obliczenia/01_dane.R` | `sekcje/01_dane.Rmd` | `cache/01_dane.rds` | Import, kontrola kompletności, hierarchia, podział trening/walidacja |
+| 02_eda | `obliczenia/02_eda.R` | `sekcje/02_eda.Rmd` | `cache/02_eda.rds` | Struktura dochodów, sezonowość, historia, ACF, wnioski |
+| 03_boxcox | `obliczenia/03_boxcox.R` | `sekcje/03_boxcox.Rmd` | `cache/03_boxcox.rds` | Przesunięcie minimum do 0,5; estymacja Guerrero i diagnostyka |
+| 04_prognozy_bazowe | `obliczenia/04_prognozy_bazowe.R` | `sekcje/04_prognozy_bazowe.Rmd` | `cache/04_prognozy_bazowe.rds` | Naive, SNaive, ETS, ARIMA – modele i ocena |
+| 05_prognozy_boxcox | `obliczenia/05_prognozy_boxcox.R` | `sekcje/05_prognozy_boxcox.Rmd` | `cache/05_prognozy_boxcox.rds` | ETS_BC i ARIMA_BC, transformacja odwrotna, metryki |
+| 06_uzgadnianie | `obliczenia/06_uzgadnianie.R` | `sekcje/06_uzgadnianie.Rmd` | `cache/06_uzgadnianie.rds` | BU, TD, MO, OLS, WLS, MinT, MIX |
+| 07_rolling_origin | `obliczenia/07_rolling_origin.R` | `sekcje/07_rolling_origin.Rmd` | `cache/07_rolling_origin.rds` | Expanding-window rolling-origin, H=3/6/12 i MIX |
+
+Dodatkowo:
+- `R/00_wspolne.R` — pakiety, kolory, motyw, oryginalne funkcje tabel i wizualizacji.
+- `R/parametry.R` — **jedno źródło konfiguracji**: ścieżka CSV, źródło, nazwa sumy i horyzont walidacji.
+- `R/01_cache.R` — weryfikacja podpisu wejść, odczyt/zapis RDS i kolejność etapów (małe pliki `*.meta.rds` do kontroli aktualności).
+- `R/02_testy.R` — podstawowe kontrole wyników (uruchamiane w R).
+- `fragmenty/*.Rmd` — oryginalne sekcje opisowe, wykresy i tabele. **Nie dopasowują modeli.**
+- `raport_glowny.Rmd` — jedna całość, korzystająca z cache każdej sekcji.
+- `uruchom.R` — jeden punkt uruchomieniowy.
+- `referencja/` — oryginalny plik raportu i dotychczasowe README (bez utraty archiwum).
+- `MAPA_CHUNKOW.json` — każdy chunk z pełnego raportu, jego miejsce w projekcie i numer oryginalnej linii.
+
+## 2. Pierwsze uruchomienie na Windows / RStudio
+
+1. Rozpakuj cały ZIP do **jednego katalogu** (nie otwieraj modułów bez rozpakowania).
+2. Otwórz `Projekt_Inzynierski.Rproj` w RStudio.
+3. Skopiuj źródłowy CSV do `DANE/DANE_FINANSOWE.csv` (lub zmień `plik_danych` w `R/parametry.R`). Plik CSV nie został dołączony, ponieważ nie był dostępny podczas migracji.
+4. Zainstaluj potrzebne pakiety: `Rscript instaluj_pakiety.R`. Do PDF dodatkowo potrzebujesz XeLaTeX i czcionki EB Garamond.
+5. Otwórz Terminal w RStudio i wykonaj:
+
+```powershell
+Rscript uruchom.R oblicz 01
+Rscript uruchom.R render 01
+```
+
+6. Po potwierdzeniu pierwszej sekcji uruchom pozostałe obliczenia:
+
+```powershell
+Rscript uruchom.R oblicz wszystkie
+Rscript uruchom.R testy
+Rscript uruchom.R raport
+```
+
+7. Gotowy PDF znajduje się w `wyniki/`. Jeśli rendering nie działa, zobacz sekcję „Wymagania i ograniczenia”.
+
+Natywnie w konsoli R zamiast Terminala możesz użyć `system('Rscript uruchom.R oblicz 01')` lub wywołać `source('R/01_cache.R'); projekt_oblicz_etap('01_dane')`.
+
+## 3. Codzienne szybkie zmiany
+
+**Zmieniasz tylko wygląd tabeli / wykresu / tekst w sekcji 06:**
+
+```powershell
+Rscript uruchom.R render 06
+```
+
+Po zmianach obliczenia nie będą ponowione, o ile podpis źródeł i obliczeń pozostał niezmieniony. Runner najpierw odczytuje małe `*.meta.rds`, a właściwy duży RDS otwiera dopiero podczas renderowania.
+
+**Zmieniasz sposób estymacji w 05:**
+
+```powershell
+Rscript uruchom.R oblicz 05
+Rscript uruchom.R render 05
+```
+
+Etapy 06 i 07 zostaną oznaczone jako nieaktualne: przed ich renderowaniem nastąpi przeliczenie zależności.
+
+**Zmieniasz horyzont lub plik danych:** zrób to w `R/parametry.R` i uruchom odpowiednie obliczenia ponownie. Edytowanie samego YAML w `.Rmd` nie zmienia wyników cache.
+
+**Zmieniasz kolory lub wspólny renderer w `R/00_wspolne.R`:** obecna kontrola podpisu ostrożnie unieważni także cache etapów. Aby tego uniknąć, trzymaj wyłącznie kosmetyczne zmiany w `fragmenty/*.Rmd` lub rozdziel osobno wspólny kod prezentacji i obliczeń przy kolejnej refaktoryzacji.
+
+**Sprawdzasz status bez liczenia:**
+
+```powershell
+Rscript uruchom.R status
+```
+
+**Zmniejszenie kosztu rolling-origin:** w `obliczenia/07_rolling_origin.R` oryginalny chunk `rolling-konfiguracja` ma `oblicz_mix = TRUE`. Na pierwszy test możesz ustawić `FALSE` (to zmienia eksperyment!), następnie przywrócić `TRUE`. Oddzielne RDS-y dla punktów startowych są w `cache/rolling/`; przy przerwaniu uruchomienie wznawia brakujące punkty.
+
+## 4. Umowa danych: co tworzy każdy moduł
+
+### 01 — Dane i hierarchia
+Wejście: `DANE/DANE_FINANSOWE.csv`, stała `mapa_grup`, parametry w `R/parametry.R`.
+Wyjście: `dane_ts`, `skladniki`, `wezly`, `trening`, `walidacja`, `daty_trening`, `daty_walidacji`, `z_panelami`, `motyw_szeregow`, wskaźniki zbioru.
+Kontrola: 10 węzłów, 7 kategorii, brak braków wejściowych, wspólne daty, sumowanie hierarchii.
+
+### 02 — EDA
+Wejście: wynik etapu 01.
+Wyjście: `historia`, `pelne_lata`, `udzialy`, `sezony`, `acf_trening` i dane do wykresów/wniosków.
+Kontrola: tylko pełne lata w odpowiednich analizach, właściwe jednostki i okres treningowy.
+
+### 03 — Box-Cox
+Wejście: `trening`, `z_panelami`, `pelne_lata`.
+Wyjście: `parametry_boxcox` (przesunięcia i Guerrero), `dane_boxcox`, tabele/diagnostyka i wykresy.
+Kontrola: minimum przesunięte >= 0,5 w treningu, wszystkie `lambda` skończone, brak dostępu do `walidacja` podczas estymacji.
+
+### 04 — Modele bazowe
+Wejście: `trening`, `walidacja`.
+Wyjście: `modele_bazowe`, `prognozy_bazowe` (Naive, SNaive, ETS, ARIMA).
+Kontrola: 10 węzłów × 12 miesięcy (lub `h_walidacji`) × 4 modele.
+
+### 05 — Prognozy Box-Cox
+Wejście: `dane_boxcox`, `parametry_boxcox`, modele bazowe.
+Wyjście: modele ETS_BC/ARIMA_BC, `prognozy_boxcox_mld`, porównania i metryki.
+Kontrola: odwrotna transformacja i odjęcie przesunięcia; finalne błędy w mld USD.
+
+### 06 — Uzgadnianie
+Wejście: prognozy 04 i 05, `trening`, `wezly`, hierarchia.
+Wyjście: BU, TD-H/P, MO-H/P, OLS, WLS-Var/Struct, MinT-Sample/Shrink oraz MIX, ich diagnostyka, tabele i prognozy.
+Kontrola: macierz S 10×7; addytywność dla każdej prognozy i każdego miesiąca; brak wykorzystania walidacji przy MIX.
+
+### 07 — Rolling-origin
+Wejście: wcześniejsze dane i funkcje uzgadniania.
+Wyjście: `rolling_wyniki_okien`, `rolling_prognozy`, `rolling_podsumowanie`, `rolling_diagnostyka`, pliki `cache/rolling/origin_*.rds`.
+Kontrola: okno początkowe 72, krok 3, H=3/6/12; brak podglądu przyszłości w oknach i przeliczenie parametrów w każdym oknie.
+
+Każdy etap zapisuje **pełny stan R** po wykonaniu obliczeń w `cache/XX_nazwa.rds`, dzięki czemu kolejny etap otrzymuje wszystkie obiekty, typy `tsibble` i modele, a nie tylko tekstowe kolumny. Cena tego uproszczenia: kolejne pliki RDS mogą zawierać wspólne dane i zajmować więcej miejsca. W przyszłości można przejść na węższe kontrakty obiektów.
+
+## 5. Jak dodać nowy moduł
+
+1. Nazwij go `08_nazwa` i wskaż **wejścia i wyjścia** (obiekty R).
+2. Utwórz `obliczenia/08_nazwa.R`: obliczenia i funkcje, bez rysunków i tabel.
+3. Utwórz `fragmenty/08_nazwa.Rmd`: wyłącznie Markdown, tabele i wykresy. Na początku umieść chunk `projekt_wczytaj_etap('08_nazwa', envir=knitr::knit_global())`.
+4. Utwórz `sekcje/08_nazwa.Rmd`, analogicznie do istniejących plików, zawierający YAML, inicjalizację i chunk `child`.
+5. Dodaj nazwę do `projekt_etapy` w `R/01_cache.R`; dopisz opis do README i analogiczny chunk do `raport_glowny.Rmd`. Numerację w `uruchom.R` wykrywa się dynamicznie z listy etapów.
+6. Rozszerz `R/02_testy.R` o konkretne warunki spójności.
+7. Uruchom obliczenia modułu, renderuj tylko jego fragment, a następnie pełny raport.
+
+**Uwaga:** kolejność w `projekt_etapy` jest kolejnością zależności. Jeśli nowy moduł jest niezależny od poprzednich, obecny runner wymaga dostosowania do grafu zależności zamiast prostej listy.
+
+## 6. Jak aktualizować bez uszkadzania wyników
+
+- Zachowaj `referencja/raport_oryginalny.Rmd` jako punkt odniesienia.
+- Nowe definicje funkcji pisz w odpowiednich skryptach `obliczenia/`, a nie w raportach.
+- Nie edytuj plików `.rds` ręcznie.
+- Dane CSV i pliki `.Rds` są wejściami/wyjściami; raporty `.Rmd` nie powinny zmieniać tych plików.
+- Przy zmianie kodu obliczeniowego runner sprawdza podpis plików źródłowych i poprzedniego cache.
+- Wykresy i tabele dopasowuj do `wyglad`, `motyw_szeregow`, `tabela_praca()` i `renderuj_rysunki_pracy()`.
+- Trzymaj końcową walidację poza estymacją Boxa-Coxa, MIX i macierzy wag.
+- Dla MinT weryfikuj jednostki reszt; nie sumuj prognoz w skali Boxa-Coxa.
+- Nie wpisuj liczb wynikowych ręcznie, jeżeli można je policzyć z obiektów.
+- Po przeniesieniu wymagane są **testy równoważności** starego i nowego raportu: prognozy, miary, hierarchia, kolejność węzłów i zakres dat.
+
+## 7. Wymagania i ograniczenia
+
+Pakiety R (co najmniej): `rmarkdown`, `knitr`, `dplyr`, `tidyr`, `tibble`, `readr`, `ggplot2`, `tsibble`, `fable`, `fabletools`, `feasts`, `corpcor`, `stringr`, `scales`, `kableExtra`, `grid`.
+Do PDF: instalacja LaTeX obsługująca XeLaTeX i font **EB Garamond**. Na Windows sprawdź, czy font jest zainstalowany.
+
+**WERYFIKACJA:** struktura źródłowego Rmd i przeniesionych chunków została skontrolowana automatycznie w Pythonie. W tej sesji nie ma `Rscript`, a źródłowy CSV nie został przesłany: nie udało się wykonać estymacji modeli, testów uruchomieniowych ani Knit PDF.
+
+**Ważne:** przeniesiono obecny kod bez zmiany metodologii. Zidentyfikowane wcześniej rozbieżności (np. `cov(E)` vs. `crossprod(E)/nrow(E)` oraz specyfika `corpcor::cov.shrink`) nie zostały w tym zadaniu poprawione, aby migracja nie mieszała refaktoryzacji architektonicznej z poprawkami statystycznymi. Zaznacz je w pracy, a ewentualne poprawki wdrażaj w oddzielnym eksperymencie z porównaniem wyników.
+
+**Ostrzeżenie o renderowaniu:** `raport_glowny.Rmd` używa `child` i wczytuje kolejno gotowe RDS. Jeżeli usuniesz lub zmienisz samodzielnie nazwy fragmentów, master może wymagać aktualizacji.
+
+## 8. Szybka lista komend
+
+```powershell
+Rscript uruchom.R status
+Rscript uruchom.R oblicz 01
+Rscript uruchom.R oblicz wszystkie
+Rscript uruchom.R render 03
+Rscript uruchom.R render 06
+Rscript uruchom.R render wszystkie
+Rscript uruchom.R raport
+Rscript uruchom.R testy
+```
+
+W Windows można alternatywnie użyć `uruchom_windows.bat oblicz 01`. Samodzielny przycisk **Knit** również odczytuje cache, ale nie sprawdza aktualności poprzednich etapów; do pracy produkcyjnej używaj polecenia `Rscript uruchom.R render 0X`.

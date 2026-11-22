@@ -1,0 +1,8 @@
+cache/*.rds
+cache/*.meta.rds
+cache/rolling/*.rds
+wyniki/*.pdf
+wyniki/*.html
+*.Rproj.user
+.Rhistory
+.RData

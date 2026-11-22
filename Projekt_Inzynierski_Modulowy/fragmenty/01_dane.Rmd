@@ -1,0 +1,63 @@
+```{r wczytaj-01-dane, include=FALSE}
+# Raport odczytuje gotowy wynik. Nigdy nie dopasowuje modeli przy Knit.
+projekt_wczytaj_etap("01_dane", envir = knitr::knit_global())
+```
+
+
+\newpage
+
+# Dane 
+
+## Charakterystyka danych
+
+`r opis_zrodla` Analiza obejmuje okres od `r miesiac(min(miesiace))`
+do `r miesiac(max(miesiace))`. Obserwacje są miesięczne, a kwoty
+wyrażamy w miliardach USD.
+
+
+```{r charakterystyka}
+# PREZENTACJA TABELI | wyświetlamy gotowe wskaźniki bez wyróżniania.
+# Funkcja `tabela_praca` kotwiczy tabelę przy tym miejscu w PDF.
+
+tabela_praca(
+  dane = tabela_charakterystyka,
+  podpis = "Charakterystyka zbioru danych",
+  miejsca_dz = 0,
+  wyroznienie = "brak",
+  zrodlo = "Opracowanie własne"
+)
+```
+
+Dane źródłowe obejmują 140 obserwacji miesięcznych, od marca 2015 r. do października 2026 r. Dziewięć kodów składowych zagregowano do siedmiu kategorii bazowych, uzyskując łącznie 980 obserwacji na najniższym poziomie hierarchii. Kontrola kompletności nie wykazała brakujących obserwacji dla analizowanych kodów w rozpatrywanym okresie.
+
+Na potrzeby prognozowania hierarchicznego kategorie bazowe przypisano do dwóch grup pośrednich, obejmujących odpowiednio trzy i cztery kategorie.
+Podział ten przyjęto według kryterium ilościowego, dążąc do uzyskania agregatów o zbliżonej skali wpływów, a nie na podstawie podobieństwa ekonomicznego poszczególnych kategorii.
+Suma obu grup wyznacza najwyższy poziom hierarchii, odpowiadający całkowitym dochodom federalnym. Ostatecznie otrzymano strukturę obejmującą 10 szeregów czasowych na trzech poziomach agregacji: ogółem, grup i kategorii bazowych.
+
+
+\newpage
+
+## Podział chronologiczny
+
+
+```{r podzial}
+# PREZENTACJA PODZIAŁU | zestawiamy okres treningu i walidacji.
+# Tabela jest zakotwiczona w PDF przez `tabela_raportu`.
+
+tabela_praca(
+  dane = tabela_podział,
+  podpis = "Podział na częśc treningową i walidacyjną",
+  miejsca_dz = 0,
+  wyroznienie = "brak",
+  zrodlo = "Opracowanie własne"
+)
+```
+
+Zbiór danych podzielono chronologicznie na część treningową obejmującą 128 miesięcy (marzec 2015 r. – październik 2025 r.) oraz część walidacyjną obejmującą ostatnie 12 miesięcy (listopad 2025 r. – październik 2026 r.). Zastosowanie podziału chronologicznego pozwala odtworzyć rzeczywiste warunki prognozowania, w których przewidywane są wartości przyszłe na podstawie wcześniejszych obserwacji.
+
+Horyzont walidacji równy 12 miesiącom odpowiada pełnemu cyklowi sezonowemu analizowanych szeregów. Umożliwia to ocenę dokładności prognoz w poszczególnych miesiącach roku, z uwzględnieniem potencjalnych wahań sezonowych. Wszystkie modele dopasowywane są wyłącznie do danych treningowych, natomiast obserwacje z okresu walidacyjnego wykorzystywane są do oceny jakości otrzymanych prognoz. Identyczny podział zastosowano dla wszystkich poziomów hierarchii, zapewniając porównywalność wyników pomiędzy poszczególnymi szeregami i metodami prognozowania.
+
+
+
+\newpage
+

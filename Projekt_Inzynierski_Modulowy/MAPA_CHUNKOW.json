@@ -1,0 +1,716 @@
+[
+  {
+    "label": "konfiguracja-wygladu",
+    "original_line": 30,
+    "target": "R/00_wspolne.R",
+    "type": "shared"
+  },
+  {
+    "label": "setup",
+    "original_line": 58,
+    "target": "R/00_wspolne.R",
+    "type": "shared"
+  },
+  {
+    "label": "paleta-kolorow",
+    "original_line": 100,
+    "target": "R/00_wspolne.R",
+    "type": "shared"
+  },
+  {
+    "label": "biblioteki",
+    "original_line": 127,
+    "target": "R/00_wspolne.R",
+    "type": "shared"
+  },
+  {
+    "label": "mapowanie-grup",
+    "original_line": 147,
+    "target": "obliczenia/01_dane.R",
+    "type": "computation"
+  },
+  {
+    "label": "dane-01-wczytanie",
+    "original_line": 189,
+    "target": "obliczenia/01_dane.R",
+    "type": "computation"
+  },
+  {
+    "label": "dane-02-daty-i-tekst",
+    "original_line": 227,
+    "target": "obliczenia/01_dane.R",
+    "type": "computation"
+  },
+  {
+    "label": "dane-03-walidacja",
+    "original_line": 281,
+    "target": "obliczenia/01_dane.R",
+    "type": "computation"
+  },
+  {
+    "label": "dane-04-pozycje-i-suma",
+    "original_line": 317,
+    "target": "obliczenia/01_dane.R",
+    "type": "computation"
+  },
+  {
+    "label": "dane-05-mapowanie",
+    "original_line": 342,
+    "target": "obliczenia/01_dane.R",
+    "type": "computation"
+  },
+  {
+    "label": "dane-06-kompletnosc",
+    "original_line": 424,
+    "target": "obliczenia/01_dane.R",
+    "type": "computation"
+  },
+  {
+    "label": "dane-07-kategorie",
+    "original_line": 480,
+    "target": "obliczenia/01_dane.R",
+    "type": "computation"
+  },
+  {
+    "label": "dane-08-agregacja-hierarchii",
+    "original_line": 501,
+    "target": "obliczenia/01_dane.R",
+    "type": "computation"
+  },
+  {
+    "label": "dane-09-wezly",
+    "original_line": 529,
+    "target": "obliczenia/01_dane.R",
+    "type": "computation"
+  },
+  {
+    "label": "dane-10-zgodnosc-sumy",
+    "original_line": 570,
+    "target": "obliczenia/01_dane.R",
+    "type": "computation"
+  },
+  {
+    "label": "dane-11-charakterystyka",
+    "original_line": 599,
+    "target": "obliczenia/01_dane.R",
+    "type": "computation"
+  },
+  {
+    "label": "funkcja-tabela-praca",
+    "original_line": 626,
+    "target": "R/00_wspolne.R",
+    "type": "shared"
+  },
+  {
+    "label": "funkcja-wykres-kolowy",
+    "original_line": 874,
+    "target": "R/00_wspolne.R",
+    "type": "shared"
+  },
+  {
+    "label": "funkcje-wykresow-eda",
+    "original_line": 1797,
+    "target": "R/00_wspolne.R",
+    "type": "shared"
+  },
+  {
+    "label": "funkcja-wykres-acf",
+    "original_line": 2307,
+    "target": "R/00_wspolne.R",
+    "type": "shared"
+  },
+  {
+    "label": "charakterystyka-dane",
+    "original_line": 2464,
+    "target": "obliczenia/01_dane.R",
+    "type": "computation"
+  },
+  {
+    "label": "charakterystyka",
+    "original_line": 2490,
+    "target": "fragmenty/01_dane.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "sklad-grup-dane",
+    "original_line": 2509,
+    "target": "obliczenia/01_dane.R",
+    "type": "computation"
+  },
+  {
+    "label": "podzial-dane",
+    "original_line": 2522,
+    "target": "obliczenia/01_dane.R",
+    "type": "computation"
+  },
+  {
+    "label": "podzial",
+    "original_line": 2555,
+    "target": "fragmenty/01_dane.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "ustawienia-paneli-dane",
+    "original_line": 2572,
+    "target": "obliczenia/01_dane.R",
+    "type": "computation"
+  },
+  {
+    "label": "ustawienia-paneli-styl",
+    "original_line": 2599,
+    "target": "obliczenia/01_dane.R",
+    "type": "computation"
+  },
+  {
+    "label": "udzialy-kategorii-dane",
+    "original_line": 2638,
+    "target": "obliczenia/02_eda.R",
+    "type": "computation"
+  },
+  {
+    "label": "udzialy-kategorii-wykres",
+    "original_line": 2667,
+    "target": "fragmenty/02_eda.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "hierarchia-dane",
+    "original_line": 2721,
+    "target": "obliczenia/02_eda.R",
+    "type": "computation"
+  },
+  {
+    "label": "hierarchia",
+    "original_line": 2832,
+    "target": "fragmenty/02_eda.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "zgodnosc-sumy-dane",
+    "original_line": 2967,
+    "target": "obliczenia/02_eda.R",
+    "type": "computation"
+  },
+  {
+    "label": "zgodnosc-sumy",
+    "original_line": 2976,
+    "target": "fragmenty/02_eda.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "historia-dane",
+    "original_line": 2998,
+    "target": "obliczenia/02_eda.R",
+    "type": "computation"
+  },
+  {
+    "label": "historia-ogolem",
+    "original_line": 3013,
+    "target": "fragmenty/02_eda.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "historia-grupy",
+    "original_line": 3040,
+    "target": "fragmenty/02_eda.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "historia-kategorie-grupa1",
+    "original_line": 3066,
+    "target": "fragmenty/02_eda.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "historia-kategorie-grupa2",
+    "original_line": 3096,
+    "target": "fragmenty/02_eda.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "sezonowosc-dane",
+    "original_line": 3125,
+    "target": "obliczenia/02_eda.R",
+    "type": "computation"
+  },
+  {
+    "label": "sezonowosc-ogolem",
+    "original_line": 3147,
+    "target": "fragmenty/02_eda.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "sezonowosc-grupy",
+    "original_line": 3166,
+    "target": "fragmenty/02_eda.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "sezonowosc-kategorie-grupa1",
+    "original_line": 3183,
+    "target": "fragmenty/02_eda.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "sezonowosc-kategorie-grupa2",
+    "original_line": 3202,
+    "target": "fragmenty/02_eda.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "wnioski-sezonowe-dane",
+    "original_line": 3220,
+    "target": "obliczenia/02_eda.R",
+    "type": "computation"
+  },
+  {
+    "label": "wnioski-sezonowe",
+    "original_line": 3239,
+    "target": "fragmenty/02_eda.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "dane-acf",
+    "original_line": 3262,
+    "target": "obliczenia/02_eda.R",
+    "type": "computation"
+  },
+  {
+    "label": "acf-ogolem",
+    "original_line": 3296,
+    "target": "fragmenty/02_eda.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "acf-grupy",
+    "original_line": 3318,
+    "target": "fragmenty/02_eda.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "acf-kategorie-grupa1",
+    "original_line": 3340,
+    "target": "fragmenty/02_eda.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "acf-kategorie-grupa2",
+    "original_line": 3370,
+    "target": "fragmenty/02_eda.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "wnioski-acf-dane",
+    "original_line": 3400,
+    "target": "obliczenia/02_eda.R",
+    "type": "computation"
+  },
+  {
+    "label": "wnioski-acf",
+    "original_line": 3421,
+    "target": "fragmenty/02_eda.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "acf-roznic-dane",
+    "original_line": 3450,
+    "target": "obliczenia/02_eda.R",
+    "type": "computation"
+  },
+  {
+    "label": "acf-roznic",
+    "original_line": 3472,
+    "target": "fragmenty/02_eda.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "komentarz-roznic-dane",
+    "original_line": 3481,
+    "target": "obliczenia/02_eda.R",
+    "type": "computation"
+  },
+  {
+    "label": "komentarz-roznic",
+    "original_line": 3491,
+    "target": "fragmenty/02_eda.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "boxcox-parametry-dane",
+    "original_line": 3558,
+    "target": "obliczenia/03_boxcox.R",
+    "type": "computation"
+  },
+  {
+    "label": "boxcox-bloki-dane",
+    "original_line": 3634,
+    "target": "obliczenia/03_boxcox.R",
+    "type": "computation"
+  },
+  {
+    "label": "boxcox-diagnoza-na-dane",
+    "original_line": 3666,
+    "target": "obliczenia/03_boxcox.R",
+    "type": "computation"
+  },
+  {
+    "label": "boxcox-tabela-statusu",
+    "original_line": 3687,
+    "target": "fragmenty/03_boxcox.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "boxcox-tabela-niedodatnich",
+    "original_line": 3698,
+    "target": "fragmenty/03_boxcox.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "boxcox-transformacja-dane",
+    "original_line": 3714,
+    "target": "obliczenia/03_boxcox.R",
+    "type": "computation"
+  },
+  {
+    "label": "boxcox-zmiennosc-wykres",
+    "original_line": 3778,
+    "target": "fragmenty/03_boxcox.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "boxcox-zmiennosc-po-wykres",
+    "original_line": 3796,
+    "target": "fragmenty/03_boxcox.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "boxcox-wykres-przesuniecie",
+    "original_line": 3836,
+    "target": "fragmenty/03_boxcox.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "boxcox-wykresy-szeregow-po",
+    "original_line": 3884,
+    "target": "fragmenty/03_boxcox.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "boxcox-wykres-niedodatnie",
+    "original_line": 3945,
+    "target": "fragmenty/03_boxcox.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "boxcox-ocena-dane",
+    "original_line": 3982,
+    "target": "obliczenia/03_boxcox.R",
+    "type": "computation"
+  },
+  {
+    "label": "boxcox-tabela-parametrow",
+    "original_line": 4036,
+    "target": "fragmenty/03_boxcox.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "boxcox-tabela-korelacji",
+    "original_line": 4050,
+    "target": "fragmenty/03_boxcox.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "boxcox-cv-wykres",
+    "original_line": 4062,
+    "target": "fragmenty/03_boxcox.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "boxcox-podsumowanie-efektu",
+    "original_line": 4121,
+    "target": "fragmenty/03_boxcox.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "modele-i-prognozy",
+    "original_line": 4157,
+    "target": "obliczenia/04_prognozy_bazowe.R",
+    "type": "computation"
+  },
+  {
+    "label": "prognozy-wykres-dane",
+    "original_line": 4186,
+    "target": "obliczenia/04_prognozy_bazowe.R",
+    "type": "computation"
+  },
+  {
+    "label": "wykresy-prognoz",
+    "original_line": 4196,
+    "target": "fragmenty/04_prognozy_bazowe.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "komentarz-prognoz-dane",
+    "original_line": 4234,
+    "target": "obliczenia/04_prognozy_bazowe.R",
+    "type": "computation"
+  },
+  {
+    "label": "komentarz-prognoz",
+    "original_line": 4252,
+    "target": "fragmenty/04_prognozy_bazowe.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "boxcox-prognozy-modele",
+    "original_line": 4337,
+    "target": "obliczenia/05_prognozy_boxcox.R",
+    "type": "computation"
+  },
+  {
+    "label": "boxcox-prognozy-odwrocenie",
+    "original_line": 4377,
+    "target": "obliczenia/05_prognozy_boxcox.R",
+    "type": "computation"
+  },
+  {
+    "label": "boxcox-prognozy-porownanie-dane",
+    "original_line": 4471,
+    "target": "obliczenia/05_prognozy_boxcox.R",
+    "type": "computation"
+  },
+  {
+    "label": "boxcox-prognozy-wykresy",
+    "original_line": 4526,
+    "target": "fragmenty/05_prognozy_boxcox.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "boxcox-prognozy-bledy-dane",
+    "original_line": 4588,
+    "target": "obliczenia/05_prognozy_boxcox.R",
+    "type": "computation"
+  },
+  {
+    "label": "boxcox-prognozy-tabela-ets",
+    "original_line": 4644,
+    "target": "fragmenty/05_prognozy_boxcox.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "boxcox-prognozy-tabela-arima",
+    "original_line": 4655,
+    "target": "fragmenty/05_prognozy_boxcox.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "boxcox-prognozy-podsumowanie-dane",
+    "original_line": 4673,
+    "target": "obliczenia/05_prognozy_boxcox.R",
+    "type": "computation"
+  },
+  {
+    "label": "boxcox-prognozy-tabela-podsumowanie",
+    "original_line": 4703,
+    "target": "fragmenty/05_prognozy_boxcox.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "boxcox-prognozy-wnioski",
+    "original_line": 4714,
+    "target": "fragmenty/05_prognozy_boxcox.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "uzg2-konfiguracja",
+    "original_line": 4820,
+    "target": "obliczenia/06_uzgadnianie.R",
+    "type": "computation"
+  },
+  {
+    "label": "uzg2-funkcje-macierze",
+    "original_line": 4849,
+    "target": "obliczenia/06_uzgadnianie.R",
+    "type": "computation"
+  },
+  {
+    "label": "uzg2-funkcje-metody",
+    "original_line": 4912,
+    "target": "obliczenia/06_uzgadnianie.R",
+    "type": "computation"
+  },
+  {
+    "label": "uzg2-prognozy-wejsciowe",
+    "original_line": 5033,
+    "target": "obliczenia/06_uzgadnianie.R",
+    "type": "computation"
+  },
+  {
+    "label": "uzg2-reszty-szesc-modeli",
+    "original_line": 5059,
+    "target": "obliczenia/06_uzgadnianie.R",
+    "type": "computation"
+  },
+  {
+    "label": "uzg2-wybor-wewnetrzny",
+    "original_line": 5134,
+    "target": "obliczenia/06_uzgadnianie.R",
+    "type": "computation"
+  },
+  {
+    "label": "uzg2-wybor-tabela",
+    "original_line": 5241,
+    "target": "fragmenty/06_uzgadnianie.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "uzg2-obliczenia",
+    "original_line": 5262,
+    "target": "obliczenia/06_uzgadnianie.R",
+    "type": "computation"
+  },
+  {
+    "label": "uzg2-diagnostyka-tabela",
+    "original_line": 5334,
+    "target": "fragmenty/06_uzgadnianie.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "uzg2-spojnosc-tabela",
+    "original_line": 5343,
+    "target": "fragmenty/06_uzgadnianie.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "uzg2-metryki-dane",
+    "original_line": 5369,
+    "target": "obliczenia/06_uzgadnianie.R",
+    "type": "computation"
+  },
+  {
+    "label": "uzg2-a-metody-klasyczne",
+    "original_line": 5420,
+    "target": "fragmenty/06_uzgadnianie.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "uzg2-a-metody-optymalne",
+    "original_line": 5436,
+    "target": "fragmenty/06_uzgadnianie.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "uzg2-b-tabela",
+    "original_line": 5454,
+    "target": "fragmenty/06_uzgadnianie.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "uzg2-b-wyniki-wezly",
+    "original_line": 5466,
+    "target": "fragmenty/06_uzgadnianie.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "uzg2-funkcja-wykres",
+    "original_line": 5483,
+    "target": "obliczenia/06_uzgadnianie.R",
+    "type": "computation"
+  },
+  {
+    "label": "uzg2-wykres-mix-ogolem",
+    "original_line": 5539,
+    "target": "fragmenty/06_uzgadnianie.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "uzg2-wykres-mix-grupy",
+    "original_line": 5550,
+    "target": "fragmenty/06_uzgadnianie.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "uzg2-wykres-mix-kat1",
+    "original_line": 5561,
+    "target": "fragmenty/06_uzgadnianie.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "uzg2-wykres-mix-kat2",
+    "original_line": 5573,
+    "target": "fragmenty/06_uzgadnianie.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "uzg2-wnioski",
+    "original_line": 5591,
+    "target": "fragmenty/06_uzgadnianie.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "rolling-konfiguracja",
+    "original_line": 5648,
+    "target": "obliczenia/07_rolling_origin.R",
+    "type": "computation"
+  },
+  {
+    "label": "rolling-harmonogram-tabela",
+    "original_line": 5681,
+    "target": "fragmenty/07_rolling_origin.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "rolling-funkcje-modeli",
+    "original_line": 5713,
+    "target": "obliczenia/07_rolling_origin.R",
+    "type": "computation"
+  },
+  {
+    "label": "rolling-funkcje-uzgadniania",
+    "original_line": 5900,
+    "target": "obliczenia/07_rolling_origin.R",
+    "type": "computation"
+  },
+  {
+    "label": "rolling-obliczenia",
+    "original_line": 6088,
+    "target": "obliczenia/07_rolling_origin.R",
+    "type": "computation"
+  },
+  {
+    "label": "rolling-tabela-eksperyment-a",
+    "original_line": 6195,
+    "target": "fragmenty/07_rolling_origin.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "rolling-tabela-eksperyment-b",
+    "original_line": 6221,
+    "target": "fragmenty/07_rolling_origin.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "rolling-wykres-horyzonty",
+    "original_line": 6245,
+    "target": "fragmenty/07_rolling_origin.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "rolling-tabela-kroki-dokladne",
+    "original_line": 6277,
+    "target": "fragmenty/07_rolling_origin.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "rolling-tabela-diagnostyka",
+    "original_line": 6298,
+    "target": "fragmenty/07_rolling_origin.Rmd",
+    "type": "presentation"
+  },
+  {
+    "label": "rolling-wnioski",
+    "original_line": 6324,
+    "target": "fragmenty/07_rolling_origin.Rmd",
+    "type": "presentation"
+  }
+]

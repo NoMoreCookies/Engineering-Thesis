@@ -1,0 +1,627 @@
+```{r wczytaj-02-eda, include=FALSE}
+# Raport odczytuje gotowy wynik. Nigdy nie dopasowuje modeli przy Knit.
+projekt_wczytaj_etap("02_eda", envir = knitr::knit_global())
+```
+
+## Udział kategorii w dochodach ogółem
+
+W celu scharakteryzowania struktury dochodów federalnych USA wyznaczono procentowe udziały poszczególnych kategorii w łącznych wpływach. Obliczenia przeprowadzono na podstawie skumulowanych wartości dochodów z pełnych lat kalendarzowych należących do okresu treningowego (2016–2024). Udział każdej kategorii określono jako stosunek sumy jej wpływów do sumy wpływów wszystkich siedmiu kategorii bazowych w tym samym okresie. Otrzymane wyniki przedstawiono na rysunku 1.
+
+
+```{r udzialy-kategorii-wykres, results='asis'}
+
+# ============================================================
+# STRUKTURA DOCHODÓW FEDERALNYCH USA
+# ============================================================
+
+# Wejście:
+# udzialy$kategoria — nazwy kategorii dochodów,
+# udzialy$lacznie   — skumulowane dochody w mld USD.
+#
+# Wykres przedstawia udziały procentowe kategorii
+# w całkowitych dochodach w pełnych latach treningowych.
+#
+# Zachowujemy stylistykę wariantu A:
+# - biały, pogrubiony tekst na dużych segmentach,
+# - procenty od 5%,
+# - legenda po prawej,
+# - pusty środek pierścienia,
+# - automatyczny podpis i źródło.
+
+if (nrow(pelne_lata) > 0L && suma_wplywow > 0) {
+
+  wykres_kolowy(
+    dane = udzialy,
+    podpis = "Struktura dochodów federalnych USA według kategorii",
+    zrodlo = "Opracowanie własne na podstawie danych U.S. Treasury.",
+    kategoria = "kategoria",
+    wartosc = "lacznie",
+    typ = "pierscieniowy",
+    kolory = paleta,
+    sortuj = TRUE,
+    procenty_legenda = FALSE,
+    procenty_wycinki = TRUE,
+    prog_etykiety = 0.05,
+    napis_srodka = NULL,
+    legenda = "right",
+    zawijanie_legendy = 28,
+    szerokosc = 7,
+    wysokosc = 4.8,
+    zatrzymaj_pozycje = TRUE
+  )
+
+}
+
+```
+
+Analiza struktury dochodów wskazuje na znaczną koncentrację wpływów w dwóch największych kategoriach. Największy udział mają podatki od osób fizycznych (49,7%), a następnie wpływy z tytułu ubezpieczeń społecznych i emerytur (34,7%). Kategorie te odpowiadają łącznie za 84,4% analizowanych dochodów federalnych USA.
+
+Trzecią pod względem wielkości kategorię stanowią podatki od przedsiębiorstw, których udział wynosi 8,5%. Pozostałe cztery kategorie mają znacznie mniejsze znaczenie w strukturze wpływów, odpowiadając łącznie za 7,1% dochodów. Najmniejszy udział odnotowano w przypadku podatków od spadków i darowizn (0,6%).
+
+Zaobserwowana dysproporcja wskazuje na istotne różnice skali pomiędzy szeregami czasowymi na najniższym poziomie hierarchii. Ma to znaczenie dla późniejszej oceny jakości prognoz, ponieważ miary błędów wyrażone w jednostkach bezwzględnych, takie jak MAE i RMSE, zależą od skali prognozowanych wartości. Z tego względu w analizie porównawczej zasadne jest uwzględnienie również miary MASE, umożliwiającej ocenę błędów względem prognoz metody odniesienia.
+
+## Hierarchia
+
+
+```{r hierarchia, echo=FALSE, fig.width=8, fig.height=5, fig.align="center", fig.cap="Struktura hierarchiczna miesięcznych dochodów federalnych USA. Udziały wyznaczono na podstawie okresu treningowego. Źródło: opracowanie własne na podstawie danych U.S. Treasury."}
+# RENDEROWANIE SCHEMATU | rysujemy trzy poziomy bez nowych przeliczeń:
+# korzeń → dwie grupy → siedem kategorii. Pozycje pobieramy z
+# `wezly_schemat` i `grupy_schemat`; etykiety % z `udzialy_grup`.
+# Szare odcinki kodują relacje rodzic–dziecko, kolory rozróżniają kategorie.
+
+# ============================================================
+# 5. WIZUALIZACJA HIERARCHII
+# ============================================================
+
+ggplot() +
+
+  # ----------------------------------------------------------
+  # Połączenia: OGÓŁEM -> GRUPY
+  # ----------------------------------------------------------
+
+  annotate(
+    "segment",
+    x = 0.8, xend = 1.9,
+    y = srodek, yend = srodek,
+    colour = "grey65"
+  ) +
+
+  annotate(
+    "segment",
+    x = 1.9, xend = 1.9,
+    y = min(grupy_schemat$y),
+    yend = max(grupy_schemat$y),
+    colour = "grey65"
+  ) +
+
+  geom_segment(
+    data = grupy_schemat,
+    aes(
+      x = 1.9, xend = 3.8,
+      y = y, yend = y
+    ),
+    colour = "grey65"
+  ) +
+
+  # ----------------------------------------------------------
+  # Połączenia: GRUPY -> KATEGORIE
+  # ----------------------------------------------------------
+
+  geom_segment(
+    data = grupy_schemat,
+    aes(
+      x = 3.8, xend = 3.8,
+      y = y_min, yend = y_max
+    ),
+    colour = "grey65"
+  ) +
+
+  geom_segment(
+    data = wezly_schemat,
+    aes(
+      x = 3.8, xend = 4.3,
+      y = y, yend = y
+    ),
+    colour = "grey65"
+  ) +
+
+  # ----------------------------------------------------------
+  # Poziom 0: DOCHODY OGÓŁEM
+  # ----------------------------------------------------------
+
+  annotate(
+    "label",
+    x = 0.8, y = srodek,
+    label = "Dochody\nogółem",
+    fill = "#1B365D",
+    colour = "white",
+    fontface = "bold",
+    size = 4
+  ) +
+
+  # ----------------------------------------------------------
+  # Poziom 1: GRUPY I ICH UDZIAŁY
+  # ----------------------------------------------------------
+
+  geom_label(
+    data = grupy_schemat,
+    aes(
+      x = 2.8,
+      y = y,
+      label = etykieta_grupy
+    ),
+    fill = "#EEF2F6",
+    colour = "#1B365D",
+    fontface = "bold",
+    size = 3.8,
+    label.padding = grid::unit(0.25, "lines")
+  ) +
+
+  # ----------------------------------------------------------
+  # Poziom 2: KATEGORIE BAZOWE
+  # ----------------------------------------------------------
+
+  geom_label(
+    data = wezly_schemat,
+    aes(
+      x = 4.3,
+      y = y,
+      label = etykieta,
+      colour = kategoria
+    ),
+    hjust = 0,
+    fill = "white",
+    fontface = "bold",
+    size = 3.8,
+    show.legend = FALSE
+  ) +
+
+  # ----------------------------------------------------------
+  # FORMATOWANIE
+  # ----------------------------------------------------------
+
+  scale_colour_manual(
+    values = paleta_hierarchii
+  ) +
+
+  coord_cartesian(
+    xlim = c(0, 7.5),
+    ylim = c(0.5, 8.5)
+  ) +
+
+  theme_void() +
+
+  theme(
+    plot.margin = margin(15, 15, 15, 15)
+  )
+```
+
+Grupa 1 odpowiada za 49,7% całkowitych wpływów, a Grupa 2 za pozostałe 50,3% w okresie treningowym.
+
+
+```{r zgodnosc-sumy, results="asis"}
+# WYNIK KONTROLI | wypisujemy jedno zdanie do dokumentu.
+# `results="asis" pozwala interpretować je jako tekst Markdown.
+
+if (nrow(kontrola_sumy) > 0L) {
+  cat(sprintf(
+    "Opublikowaną sumę wykorzystujemy do kontroli danych. Dla %d porównanych miesięcy największa różnica bezwzględna wynosi %s USD.\n",
+    nrow(kontrola_sumy), liczba(roznica, 4)
+  ))
+}
+```
+
+\newpage
+
+
+# Przebiegi historyczne i sezonowość
+
+## Przebiegi miesięczne
+
+Zacienienie wskazuje okres walidacji. Każdy panel ma własną skalę
+pionową, dzięki czemu widać zmiany również w mniejszych kategoriach.
+
+
+
+### Dochody ogółem
+
+Na najwyższym poziomie hierarchii znajduje się szereg dochodów ogółem,
+stanowiący sumę wszystkich siedmiu kategorii bazowych.
+Analiza jego przebiegu pozwala ocenić długookresowe zmiany łącznych
+wpływów, występowanie wahań sezonowych oraz obserwacji odstających.
+
+```{r historia-ogolem, results='asis'}
+id_ogolem <- wezly |>
+  dplyr::filter(poziom == "Ogółem") |>
+  dplyr::pull(id_wezla)
+
+wykres_szeregow(
+  dane = historia,
+  id_wezlow = id_ogolem,
+  podpis = "Miesięczne dochody federalne USA ogółem",
+  data_walidacji = pierwszy_miesiac_walidacji,
+  kolumny = 1,
+  wiersze = 1,
+  skale = "fixed",
+  szerokosc = 7,
+  wysokosc = 3.3
+)
+```
+
+\newpage
+
+### Grupy pośrednie
+
+Na drugim poziomie hierarchii znajdują się dwa agregaty pośrednie.
+Ich zestawienie umożliwia porównanie skali, zmienności i przebiegu
+wpływów w obu grupach. Zastosowano wspólną skalę pionową,
+aby umożliwić bezpośrednie porównanie wartości.
+
+```{r historia-grupy, results='asis'}
+id_grupy <- wezly |>
+  dplyr::filter(poziom == "Grupy") |>
+  dplyr::pull(id_wezla)
+
+wykres_szeregow(
+  dane = historia,
+  id_wezlow = id_grupy,
+  podpis = "Miesięczne wpływy w dwóch grupach hierarchii",
+  data_walidacji = pierwszy_miesiac_walidacji,
+  kolumny = 2,
+  wiersze = 1,
+  skale = "fixed",
+  szerokosc = 7,
+  wysokosc = 3.5
+)
+```
+
+\newpage
+
+### Kategorie bazowe — Grupa 1
+
+Grupa 1 obejmuje podatki od osób fizycznych, akcyzę oraz podatki
+od spadków i darowizn. Ze względu na znaczne różnice skali
+poszczególnych kategorii zastosowano niezależne skale pionowe.
+
+```{r historia-kategorie-grupa1, results='asis'}
+id_grupa1 <- wezly |>
+  dplyr::filter(
+    poziom == "Kategorie",
+    as.character(grupa) == "Grupa 1"
+  ) |>
+  dplyr::pull(id_wezla)
+
+wykres_szeregow(
+  dane = historia,
+  id_wezlow = id_grupa1,
+  podpis = "Miesięczne wpływy kategorii bazowych Grupy 1",
+  data_walidacji = pierwszy_miesiac_walidacji,
+  kolumny = 2,
+  wiersze = 2,
+  skale = "free_y",
+  szerokosc = 7,
+  wysokosc = 4.8
+)
+```
+
+\newpage
+
+### Kategorie bazowe — Grupa 2
+
+Grupa 2 obejmuje wpływy z ubezpieczeń społecznych i emerytur,
+podatki od przedsiębiorstw, cła oraz pozostałe dochody.
+Niezależne skale pionowe pozwalają przedstawić zmienność
+każdego szeregu pomimo różnic w poziomie wpływów.
+
+```{r historia-kategorie-grupa2, results='asis'}
+id_grupa2 <- wezly |>
+  dplyr::filter(
+    poziom == "Kategorie",
+    as.character(grupa) == "Grupa 2"
+  ) |>
+  dplyr::pull(id_wezla)
+
+wykres_szeregow(
+  dane = historia,
+  id_wezlow = id_grupa2,
+  podpis = "Miesięczne wpływy kategorii bazowych Grupy 2",
+  data_walidacji = pierwszy_miesiac_walidacji,
+  kolumny = 2,
+  wiersze = 2,
+  skale = "free_y",
+  szerokosc = 7,
+  wysokosc = 4.8
+)
+```
+
+
+## Wykresy sezonowe
+
+Każda linia przedstawia jeden pełny rok treningowy. Ciemniejsze
+linie odpowiadają późniejszym latom. Zestawienie tych samych miesięcy
+pokazuje, czy moment szczytu powtarza się mimo różnic w poziomie
+wpływów między latami.
+
+
+
+
+
+
+
+### Dochody ogółem
+
+Na poziomie ogółem analizujemy przebieg sezonowy łącznych miesięcznych wpływów.
+
+```{r sezonowosc-ogolem, results='asis'}
+wykres_sezonowosci(
+  dane = sezony,
+  id_wezlow = wezly$id_wezla[wezly$poziom == "Ogółem"],
+  podpis = "Sezonowość miesięcznych dochodów federalnych USA ogółem",
+  kolumny = 1,
+  wiersze = 1,
+  skale = "fixed",
+  kolory = c("#C5D1DD", "#355A85"),
+  wyroznij_najnowszy_rok = TRUE,
+  szerokosc = 7,
+  wysokosc = 3.4
+)
+```
+
+### Grupy pośrednie
+
+Porównujemy sezonowość dwóch grup przy wspólnej skali pionowej.
+
+```{r sezonowosc-grupy, results='asis'}
+wykres_sezonowosci(
+  dane = sezony,
+  id_wezlow = wezly$id_wezla[wezly$poziom == "Grupy"],
+  podpis = "Sezonowość miesięcznych wpływów w grupach hierarchii",
+  kolumny = 2,
+  wiersze = 1,
+  skale = "fixed",
+  kolory = c("#C5D1DD", "#355A85"),
+  wyroznij_najnowszy_rok = TRUE,
+  szerokosc = 7,
+  wysokosc = 3.6
+)
+```
+
+### Kategorie bazowe — Grupa 1
+
+```{r sezonowosc-kategorie-grupa1, results='asis'}
+wykres_sezonowosci(
+  dane = sezony,
+  id_wezlow = wezly$id_wezla[
+    wezly$poziom == "Kategorie" & as.character(wezly$grupa) == "Grupa 1"
+  ],
+  podpis = "Sezonowość kategorii bazowych Grupy 1",
+  kolumny = 2,
+  wiersze = 2,
+  skale = "free_y",
+  kolory = c("#C5D1DD", "#355A85"),
+  wyroznij_najnowszy_rok = TRUE,
+  szerokosc = 7,
+  wysokosc = 4.8
+)
+```
+
+### Kategorie bazowe — Grupa 2
+
+```{r sezonowosc-kategorie-grupa2, results='asis'}
+wykres_sezonowosci(
+  dane = sezony,
+  id_wezlow = wezly$id_wezla[
+    wezly$poziom == "Kategorie" & as.character(wezly$grupa) == "Grupa 2"
+  ],
+  podpis = "Sezonowość kategorii bazowych Grupy 2",
+  kolumny = 2,
+  wiersze = 2,
+  skale = "free_y",
+  kolory = c("#C5D1DD", "#355A85"),
+  wyroznij_najnowszy_rok = TRUE,
+  szerokosc = 7,
+  wysokosc = 4.8
+)
+```
+
+
+
+```{r wnioski-sezonowe, results="asis"}
+# INTERPRETACJA SEZONOWOŚCI | zamieniamy gotowe wyniki w zdania
+# z liczbą lat i nazwą miesiąca; wyniki pojawiają się przy wykresach.
+
+for (i in seq_len(nrow(szczyty_roku))) {
+  w <- szczyty_roku[i, ]
+  cat(sprintf(
+    "W szeregu „%s” roczny szczyt najczęściej wypadał w %s (%d z %d pełnych lat treningowych).\n\n",
+    w$wezel, pelne_nazwy_miesiecy[w$nr_miesiaca], w$n, n_distinct(pelne_lata$rok)
+  ))
+}
+```
+
+# Autokorelacja szeregów treningowych
+
+Funkcja autokorelacji (ACF) pokazuje zależność między obserwacjami
+oddalonymi o określoną liczbę miesięcy. Wysokie dodatnie wartości
+dla małych opóźnień, które stopniowo maleją, mogą wskazywać na trend
+lub inną trwałą zależność w czasie. Lokalne maksima przy 12, 24
+i kolejnych wielokrotnościach 12 miesięcy sugerują sezonowość roczną.
+Oba wzorce mogą występować jednocześnie.
+[Hyndman i Athanasopoulos, sekcja o autokorelacji](https://otexts.com/fpp3/graphics.html#autocorrelation).
+
+
+
+Kolorem wyróżniamy wielokrotności roku. Przerywane linie poziome
+oznaczają przybliżone granice 95% dla pojedynczego opóźnienia przy
+założeniu białego szumu. Kształt całej funkcji pomaga w interpretacji,
+ponieważ pojedyncze przekroczenie może wystąpić przypadkowo.
+
+```{r acf-ogolem, results='asis'}
+# ACF najwyższego poziomu hierarchii.
+# Jeden wykres pokazuje zależności dla 1–36 miesięcy.
+
+p_acf_ogolem <- acf_trening |>
+  dplyr::filter(poziom == "Ogółem") |>
+  wykres_acf() +
+  ggplot2::facet_wrap(
+    ggplot2::vars(panel),
+    ncol = 1
+  )
+
+renderuj_rysunki_pracy(
+  wykresy = list(p_acf_ogolem),
+  podpis = "Autokorelacja miesięcznych dochodów federalnych USA ogółem",
+  zrodlo = "Opracowanie własne na podstawie danych U.S. Treasury.",
+  szerokosc = 7,
+  wysokosc = 3.2
+)
+```
+
+
+```{r acf-grupy, results='asis'}
+# Porównanie ACF dwóch agregatów pośrednich.
+# Wspólne skale osi umożliwiają porównanie korelacji.
+
+p_acf_grupy <- acf_trening |>
+  dplyr::filter(poziom == "Grupy") |>
+  wykres_acf() +
+  ggplot2::facet_wrap(
+    ggplot2::vars(panel),
+    ncol = 2
+  )
+
+renderuj_rysunki_pracy(
+  wykresy = list(p_acf_grupy),
+  podpis = "Autokorelacja miesięcznych wpływów w dwóch grupach hierarchii",
+  zrodlo = "Opracowanie własne na podstawie danych U.S. Treasury.",
+  szerokosc = 7,
+  wysokosc = 3.5
+)
+```
+
+
+```{r acf-kategorie-grupa1, results='asis'}
+# ACF trzech kategorii należących do Grupy 1:
+# - Podatki od osób fizycznych
+# - Akcyza
+# - Podatki od spadków i darowizn
+
+p_acf_grupa1 <- acf_trening |>
+  dplyr::filter(
+    poziom == "Kategorie",
+    as.character(grupa) == "Grupa 1"
+  ) |>
+  wykres_acf() +
+  ggplot2::facet_wrap(
+    ggplot2::vars(panel),
+    ncol = 2,
+    labeller = ggplot2::labeller(
+      panel = ggplot2::label_wrap_gen(width = 26)
+    )
+  )
+
+renderuj_rysunki_pracy(
+  wykresy = list(p_acf_grupa1),
+  podpis = "Autokorelacja kategorii bazowych Grupy 1",
+  zrodlo = "Opracowanie własne na podstawie danych U.S. Treasury.",
+  szerokosc = 7,
+  wysokosc = 4.5
+)
+```
+
+
+```{r acf-kategorie-grupa2, results='asis'}
+# ACF czterech kategorii należących do Grupy 2:
+# - Ubezpieczenia i emerytury
+# - Podatki od przedsiębiorstw
+# - Cła
+# - Pozostałe dochody
+
+p_acf_grupa2 <- acf_trening |>
+  dplyr::filter(
+    poziom == "Kategorie",
+    as.character(grupa) == "Grupa 2"
+  ) |>
+  wykres_acf() +
+  ggplot2::facet_wrap(
+    ggplot2::vars(panel),
+    ncol = 2,
+    labeller = ggplot2::labeller(
+      panel = ggplot2::label_wrap_gen(width = 26)
+    )
+  )
+
+renderuj_rysunki_pracy(
+  wykresy = list(p_acf_grupa2),
+  podpis = "Autokorelacja kategorii bazowych Grupy 2",
+  zrodlo = "Opracowanie własne na podstawie danych U.S. Treasury.",
+  szerokosc = 7,
+  wysokosc = 4.5
+)
+```
+
+
+```{r wnioski-acf, results="asis"}
+# PREZENTACJA WNIOSKÓW ACF | gotowe wyniki opisujemy po polsku,
+# bez powtarzania analizy w chunku drukującym.
+
+if (nrow(sezonowe) > 0L) {
+  cat(sprintf(
+    "Co najmniej dwa roczne maksima powyżej orientacyjnej granicy widać w szeregach %s.\n\n",
+    paste0("„", sezonowe$wezel, "”", collapse = ", ")
+  ))
+} else {
+  cat("W pokazanym zakresie żaden szereg nie ma dwóch dodatnich lokalnych maksimów powyżej orientacyjnej granicy przy opóźnieniach rocznych.\n\n")
+}
+
+if (nrow(najwieksza_acf) > 0L) {
+  cat(sprintf(
+    "Najwyższą średnią ACF dla opóźnień od 1 do 3 miesięcy ma szereg „%s” (%s). Ewentualny trend warto rozpatrywać razem z przebiegiem szeregu w czasie.\n",
+    najwieksza_acf$wezel, liczba(najwieksza_acf$srednia_acf_krotka, 2L)
+  ))
+}
+```
+
+## Poziomy a zmiany miesięczne
+
+Pierwsza różnica to wpływy w danym miesiącu pomniejszone o wpływy
+z poprzedniego miesiąca. Dla dochodów ogółem i wybranych kategorii
+porównujemy ACF poziomów z ACF tych zmian. Jeśli po różnicowaniu
+krótkookresowa autokorelacja słabnie, zależność widoczna dla poziomów
+w mniejszym stopniu przenosi się na miesięczne zmiany.
+
+
+```{r acf-roznic, fig.height=wyglad$wysokosc_porownania_acf, fig.cap="Porównanie autokorelacji poziomów i pierwszych różnic"}
+# WYKRES ACF POZIOMÓW I RÓŻNIC | wspólny styl i dwa panele
+# na każdy szereg — bez przeliczania wejściowych danych.
+
+wykres_acf(acf_porownanie) +
+  facet_wrap(vars(panel_porownania), ncol = 2L,
+             labeller = labeller(panel_porownania = label_wrap_gen(width = wyglad$wykres$zawijanie_etykiet)))
+```
+
+
+```{r komentarz-roznic, results="asis"}
+# INTERPRETACJA | opisujemy pary ACF i wskazujemy,
+# czy bezwzględna siła autokorelacji wzrosła czy zmalała.
+
+if (all(c("Poziom", "Pierwsza różnica") %in% names(acf_najkrotsza))) {
+  for (i in seq_len(nrow(acf_najkrotsza))) {
+    w <- acf_najkrotsza[i, ]
+    if (all(is.finite(c(w$Poziom, w$`Pierwsza różnica`)))) {
+      kierunek <- if (abs(w$`Pierwsza różnica`) < abs(w$Poziom)) {
+        " Po różnicowaniu siła zależności przy tym opóźnieniu maleje."
+      } else if (abs(w$`Pierwsza różnica`) > abs(w$Poziom)) {
+        " Po różnicowaniu siła zależności przy tym opóźnieniu rośnie."
+      } else {
+        ""
+      }
+      cat(sprintf(
+        "Dla szeregu „%s” ACF przy opóźnieniu jednego miesiąca wynosi %s dla poziomów i %s dla pierwszych różnic.%s\n\n",
+        w$wezel, liczba(w$Poziom, 2L), liczba(w$`Pierwsza różnica`, 2L), kierunek
+      ))
+    }
+  }
+}
+```
+

@@ -1,0 +1,5610 @@
+---
+title: "Projekt inżynierski"
+subtitle: "Prognozowanie hierarchicznych szeregów czasowych"
+author: "Kacper Szmigielski, Laura Nowak, Szymon Smoła"
+lang: pl
+linestretch: 1.15
+fontsize: 12pt
+geometry: a4paper, margin=24mm
+output:
+  pdf_document:
+    toc: true
+    toc_depth: 2
+    number_sections: true
+    latex_engine: xelatex
+    fig_crop: false
+params:
+  plik_danych: "../../DANE/DANE_FINANSOWE.csv"
+  zrodlo: "tabela 9 raportu Monthly Treasury Statement Departamentu Skarbu USA (Fiscal Data API)"
+  etykieta_sumy: "Ogółem"
+  h_walidacji: null
+header-includes:
+  - \usepackage{booktabs}
+  - \usepackage{float}
+  - \usepackage{fontspec}
+  - \setmainfont{EB Garamond}
+  - \usepackage{colortbl}
+  - \usepackage{xcolor}
+---
+
+```{r konfiguracja-wygladu, include=FALSE}
+# KONFIGURACJA STYLU | wejście: ustawienia YAML; wynik: lista `wyglad`.
+# Zmiany barw, rozmiarów i parametrów prezentacji wprowadzamy w jednym miejscu.
+# Ten chunk nie tworzy wykresów ani tabel; przechowuje tylko ich ustawienia.
+
+# Ustawienia strony są w YAML (geometry, fontsize). Tu ustawiamy wykresy i tabele.
+wyglad <- list(
+  wykres = list(
+    szerokosc = 7, wysokosc = 3.25, tekst = 10,
+    kolumny = 2L, wiersze = 2L, zawijanie_etykiet = 32L,
+    punkty_prognoz = 0.75, grubosc_linii = 0.75, pozycja_legendy = "bottom"
+  ),
+  kolory = list(
+    tekst = "#213247", siatka = "#DEE6EE", panel = "#EDF3F8",
+    obserwacje = "#25374A", walidacja = "#E6F0F8", granica = "#627A94",
+    acf = "#7C8FA5", acf_roczne = "#007A77",
+    sezony = c("#C5D1DD", "#355A85"),
+    modele = c(Naive = "#9A4D00", SNaive = "#007A60", ETS = "#0067A5", ARIMA = "#85388F")
+  ),
+  linie_modeli = c(Naive = "dotted", SNaive = "longdash", ETS = "solid", ARIMA = "dotdash"),
+  tabela = list(booktabs = TRUE, miejsca_dziesietne = 1L, przecinek = ","),
+  historia_prognoz = 12L,
+  cykle_acf = 3L,
+  wysokosc_porownania_acf = 4.8,
+  kategorie_do_omowienia = c("Podatki od przedsiębiorstw", "Cła")
+)
+```
+
+```{r setup, include=FALSE}
+# PARAMETRY I FUNKCJE POMOCNICZE | wynik: opcje knitr, horyzont walidacji,
+# formatowanie dat/liczb i funkcja tabel, używana później w raporcie.
+# Nie wyświetlamy wyników: są potrzebne we wszystkich kolejnych częściach.
+
+knitr::opts_chunk$set(
+  echo = FALSE, message = FALSE, warning = FALSE, fig.align = "center",
+  fig.width = wyglad$wykres$szerokosc, fig.height = wyglad$wykres$wysokosc,
+  out.width = "100%", fig.pos = "H",
+  dev = "cairo_pdf", dev.args = list(family = "sans")
+)
+
+okres_sezonowy <- 12L # Roczny cykl obserwacji miesięcznych.
+h_walidacji <- params$h_walidacji
+if (is.null(h_walidacji)) h_walidacji <- okres_sezonowy
+
+dodatnia_liczba_calkowita <- function(x) {
+  is.numeric(x) && length(x) == 1L && is.finite(x) && x >= 1 && x == floor(x)
+}
+stopifnot(
+  "Horyzont walidacji musi być dodatnią liczbą całkowitą." =
+    dodatnia_liczba_calkowita(h_walidacji)
+)
+
+miesiac <- function(x) format(x, "%Y-%m")
+liczba <- function(x, digits = wyglad$tabela$miejsca_dziesietne) {
+  formatC(x, format = "f", digits = digits,
+          decimal.mark = wyglad$tabela$przecinek, big.mark = " ")
+}
+tabela_raportu <- function(x, podpis, ...) {
+  # Klasyczna tabela raportowa: pozostawiamy dotychczasową strukturę kable.
+  tab <- knitr::kable(x, caption = podpis, booktabs = wyglad$tabela$booktabs, ...)
+  # Zwykła tabela z podpisem staje się w LaTeX obiektem pływającym.
+  # HOLD_position stosuje [H], a więc blokuje jej wędrówkę na górę strony.
+  # longtable jest środowiskiem NIEpływającym: pomijamy opcję [H].
+  if (knitr::is_latex_output() && !isTRUE(list(...)$longtable)) {
+    tab <- kableExtra::kable_styling(tab, latex_options = "HOLD_position")
+  }
+  tab
+}
+```
+
+```{r paleta-kolorow, include=FALSE}
+# DEFINICJE BARW | palety wykresów i schematu hierarchii.
+# Nie powstaje tu wykres: wektory kolorów są wykorzystywane później.
+
+paleta_finansowa <- c(
+  "Rzeczywiste"      = "#1B365D", # Głęboki granat (Oxford Navy)
+  "Predykcja"        = "#D97724", # Ciepły bursztyn / Ochra
+  "Benchmark"        = "#6E7781", # Grafitowy szary
+  "Model_Dodatkowy"  = "#2E6F40", # Stonowana zieleń leśna (opcjonalnie)
+  "Siatka_Tla"       = "#E5E7EB"  # Jasny popiel
+)
+
+
+paleta <- c(
+  "#1B365D", # 1. Głęboki granat (Oxford Navy)
+  "#D97724", # 2. Ciepły bursztyn
+  "#2E6F40", # 3. Leśna zieleń
+  "#8C2D19", # 4. Ciemny terakotowy / rdzawy
+  "#4A7C9B", # 5. Stalowy błękit
+  "#E5B25D", # 6. Stonowane złoto / musztarda
+  "#5C5346", # 7. Ciepły grafit / taupe
+  "#6B8E23", # 8. Oliwkowy
+  "#8E6C8A", # 9. Przygaszona śliwka
+  "#A3B18A"  # 10. Szałwiowy
+)
+```
+
+```{r biblioteki, include=FALSE}
+# PAKIETY | wczytujemy narzędzia do przekształceń, szeregów, modeli,
+# wizualizacji, formatowania raportu i tabel.
+# Wszystkie poniższe chunki zakładają, że pakiety zostały załadowane.
+
+library(dplyr)
+library(ggplot2)
+
+library(tibble)
+library(tsibble)
+
+library(fable)
+library(fabletools)
+
+library(knitr)
+library(kableExtra)
+
+library(stringr)
+```
+
+```{r mapowanie-grup, include=FALSE}
+# STAŁA DEFINICJA HIERARCHII | 7 kategorii przypisujemy do dwóch grup.
+# Wejście: zdefiniowane tu nazwy; wynik: `mapa_grup` (kategoria, grupa).
+# CSV nie musi zawierać kolumny `grupa`; dołączenie nastąpi po imporcie.
+
+# ============================================================
+# MAPOWANIE KATEGORII DO GRUP
+# ============================================================
+
+# Hierarchia obejmuje 7 kategorii bazowych.
+#
+# Kategorie przypisano do dwóch grup pośrednich
+# według kryterium ilościowego.
+#
+# Celem podziału jest uzyskanie dwóch agregatów
+# o zbliżonych sumach dochodów w przyjętym
+# okresie odniesienia.
+#
+# Przypisanie jest stałe i nie zmienia się
+# automatycznie podczas analizy.
+
+mapa_grup <- tibble::tribble(
+  ~kategoria,                         ~grupa,
+
+  "Podatki od osób fizycznych",        "Grupa 1",
+  "Akcyza",                            "Grupa 1",
+  "Podatki od spadków i darowizn",     "Grupa 1",
+
+  "Ubezpieczenia i emerytury",         "Grupa 2",
+  "Podatki od przedsiębiorstw",        "Grupa 2",
+  "Cła",                               "Grupa 2",
+  "Pozostałe dochody",                 "Grupa 2"
+)
+
+# Sprawdzenie poprawności definicji grup
+stopifnot(
+  nrow(mapa_grup) == 7L,
+  dplyr::n_distinct(mapa_grup$kategoria) == 7L,
+  dplyr::n_distinct(mapa_grup$grupa) == 2L
+)
+```
+
+```{r dane-01-wczytanie, include=FALSE}
+# IMPORT CSV | wczytujemy daty/kody/kategorie jako tekst i kwoty jako liczby.
+# Sprawdzamy istnienie obowiązkowych pól, niepustość oraz problemy parsowania.
+
+# ============================================================
+# 1. WCZYTANIE DANYCH
+# ============================================================
+
+# Wczytujemy dane źródłowe z pliku CSV.
+# Kwoty są liczbami, a pozostałe pola tekstem.
+
+dane <- readr::read_csv(
+  params$plik_danych,
+  col_types = readr::cols(
+    usd = readr::col_double(),
+    .default = readr::col_character()
+  ),
+  locale = readr::locale(encoding = "UTF-8"),
+  show_col_types = FALSE
+)
+
+# Sprawdzenie wymaganych kolumn
+wymagane_kolumny <- c(
+  "data", "kod", "usd", "kategoria"
+)
+
+stopifnot(
+  "Brak wymaganych kolumn w CSV." =
+    all(wymagane_kolumny %in% names(dane)),
+
+  "Plik CSV jest pusty." =
+    nrow(dane) > 0L
+)
+
+# Sprawdzenie problemów wykrytych przez readr
+readr::stop_for_problems(dane)
+```
+
+```{r dane-02-daty-i-tekst, include=FALSE}
+# NORMALIZACJA | obcinamy spacje i zmieniamy daty YYYY-MM / YYYY-MM-DD
+# na indeks miesięczny `yearmonth`, wymagany przez `tsibble`.
+
+# ============================================================
+# 2. PRZYGOTOWANIE DAT I TEKSTU
+# ============================================================
+
+# Usuwamy zbędne spacje z nazw kategorii
+# i identyfikatorów kodów.
+
+dane <- dane |>
+  mutate(
+    kod = trimws(kod),
+    kategoria = trimws(kategoria)
+  )
+
+# Dopuszczamy formaty:
+# YYYY-MM
+# YYYY-MM-DD
+
+tekst_dat <- dane$data
+
+poprawny_format <- !anyNA(tekst_dat) &&
+  all(grepl(
+    "^\\d{4}-\\d{2}(-\\d{2})?$",
+    tekst_dat
+  ))
+
+if (!poprawny_format) {
+  stop("Niepoprawny format dat w CSV.")
+}
+
+# Uzupełniamy pierwszy dzień miesiąca,
+# jeżeli podano tylko rok i miesiąc.
+
+daty <- as.Date(
+  if_else(
+    nchar(tekst_dat) == 7L,
+    paste0(tekst_dat, "-01"),
+    tekst_dat
+  ),
+  format = "%Y-%m-%d"
+)
+
+if (anyNA(daty)) {
+  stop("W CSV wystepuja niepoprawne daty.")
+}
+
+# Konwersja na miesięczny indeks tsibble
+dane <- dane |>
+  mutate(data = tsibble::yearmonth(daty))
+```
+
+```{r dane-03-walidacja, include=FALSE}
+# WALIDACJA IDENTYFIKATORÓW | kontrolujemy brakujące opisy, duplikaty
+# (data, kod) i jednoznaczność przypisania kodu do kategorii.
+
+# ============================================================
+# 3. WALIDACJA DANYCH ŹRÓDŁOWYCH
+# ============================================================
+
+# Każda obserwacja musi mieć kod i kategorię.
+
+stopifnot(
+  "Brak identyfikatora kodu lub kategorii." =
+    !anyNA(dane$kod) &&
+    !anyNA(dane$kategoria) &&
+    all(nzchar(dane$kod)) &&
+    all(nzchar(dane$kategoria))
+)
+
+# Każda para (miesiąc, kod) musi być unikalna.
+
+if (anyDuplicated(
+  select(dane, data, kod)
+) > 0L) {
+  stop("Wykryto powtarzajace sie pary miesiac-kod.")
+}
+
+# Jeden kod musi należeć do jednej kategorii.
+
+kody_kategorie <- dane |>
+  distinct(kod, kategoria)
+
+if (anyDuplicated(kody_kategorie$kod) > 0L) {
+  stop("Jeden kod jest przypisany do wielu kategorii.")
+}
+```
+
+```{r dane-04-pozycje-i-suma, include=FALSE}
+# ROZDZIELENIE DANYCH | `pozycje` przechowują składowe do modelowania,
+# `sumy_opublikowane` — wartość agregatu z CSV do niezależnej kontroli.
+
+# ============================================================
+# 4. ODDZIELENIE KATEGORII OD SUMY OGÓŁEM
+# ============================================================
+
+# Kategorie bazowe są wykorzystywane
+# do budowania hierarchii.
+
+pozycje <- dane |>
+  filter(kategoria != params$etykieta_sumy)
+
+# Opublikowana suma ogółem służy wyłącznie
+# do sprawdzania zgodności danych.
+
+sumy_opublikowane <- dane |>
+  filter(kategoria == params$etykieta_sumy)
+
+if (nrow(pozycje) == 0L) {
+  stop("Brak kategorii bazowych w CSV.")
+}
+```
+
+```{r dane-05-mapowanie, include=FALSE}
+# MAPOWANIE | kojarzymy każdą kategorię CSV z grupą przez `mapa_grup`.
+# Odchylenia nazw i niejednoznaczności przerywają generowanie raportu.
+
+# ============================================================
+# 5. PRZYPISANIE KATEGORII DO GRUP
+# ============================================================
+
+# Usuwamy ewentualną kolumnę "grupa" z CSV.
+# Grupowanie pochodzi wyłącznie z mapa_grup.
+
+pozycje <- pozycje |>
+  select(-any_of("grupa")) |>
+  mutate(
+    kategoria = stringr::str_squish(kategoria)
+  )
+
+# Ujednolicamy nazwy kategorii w mapie grup.
+mapa_grup <- mapa_grup |>
+  mutate(
+    kategoria = stringr::str_squish(kategoria)
+  )
+
+
+# ------------------------------------------------------------
+# 5.1. Walidacja zgodności kategorii
+# ------------------------------------------------------------
+
+# Kategorie z CSV, których nie ma w mapie
+brak_mapowania <- setdiff(
+  unique(pozycje$kategoria),
+  mapa_grup$kategoria
+)
+
+# Kategorie z mapy, których nie ma w CSV
+brak_w_danych <- setdiff(
+  mapa_grup$kategoria,
+  unique(pozycje$kategoria)
+)
+
+# Sprawdzenie kompletności przypisania
+if (length(brak_mapowania) > 0L) {
+  stop(
+    "Nie wszystkie kategorie maja przypisana grupe: ",
+    paste(brak_mapowania, collapse = ", ")
+  )
+}
+
+if (length(brak_w_danych) > 0L) {
+  stop(
+    "Nie wszystkie kategorie z mapy wystepuja w CSV: ",
+    paste(brak_w_danych, collapse = ", ")
+  )
+}
+
+# Sprawdzenie unikalności kategorii w mapie
+if (anyDuplicated(mapa_grup$kategoria) > 0L) {
+  stop("Mapa grup zawiera powtarzajace sie kategorie.")
+}
+
+
+# ------------------------------------------------------------
+# 5.2. Dołączenie grup do danych
+# ------------------------------------------------------------
+
+pozycje <- pozycje |>
+  left_join(
+    mapa_grup,
+    by = "kategoria",
+    relationship = "many-to-one"
+  )
+
+
+# ------------------------------------------------------------
+# 5.3. Kontrola końcowa
+# ------------------------------------------------------------
+
+if (anyNA(pozycje$grupa)) {
+  stop("Po przypisaniu nadal wystepuja brakujace grupy.")
+}
+```
+
+```{r dane-06-kompletnosc, include=FALSE}
+# KOMPLETNOŚĆ | porównujemy obserwowane pary (miesiąc, kod)
+# z pełną siatką; weryfikujemy też skończoność kwot.
+
+# ============================================================
+# 6. KONTROLA KOMPLETNOŚCI OBSERWACJI
+# ============================================================
+
+# Tworzymy pełną sekwencję miesięcy.
+
+miesiace <- seq(
+  min(dane$data),
+  max(dane$data),
+  by = 1
+)
+
+# Oczekujemy obserwacji każdego kodu
+# w każdym miesiącu.
+
+siatka_kodow <- tidyr::expand_grid(
+  data = miesiace,
+  kod = unique(pozycje$kod)
+)
+
+# Szukamy brakujących par miesiąc-kod.
+
+brakujace_wiersze <- anti_join(
+  siatka_kodow,
+  pozycje,
+  by = c("data", "kod")
+)
+
+# Kwoty muszą być skończonymi liczbami.
+
+niepoprawne_kwoty <- sum(
+  !is.finite(pozycje$usd)
+)
+
+if (
+  nrow(brakujace_wiersze) > 0L ||
+  niepoprawne_kwoty > 0L
+) {
+  stop(
+    sprintf(
+      paste(
+        "Dane wymagaja uzupelnienia:",
+        "%d brakujacych obserwacji,",
+        "%d niepoprawnych kwot."
+      ),
+      nrow(brakujace_wiersze),
+      niepoprawne_kwoty
+    )
+  )
+}
+```
+
+```{r dane-07-kategorie, include=FALSE}
+# AGREGACJA KATEGORII | sumujemy wpływy według (data, grupa, kategoria)
+# i przeliczamy USD na miliardy USD; wynik: `skladniki`.
+
+# ============================================================
+# 7. AGREGACJA DO KATEGORII BAZOWYCH
+# ============================================================
+
+# Sumujemy wszystkie kody przypisane
+# do danej kategorii w danym miesiącu.
+#
+# Jednostka: miliardy USD.
+
+skladniki <- pozycje |>
+  group_by(data, grupa, kategoria) |>
+  summarise(
+    mld_usd = sum(usd) / 1e9,
+    .groups = "drop"
+  )
+```
+
+```{r dane-08-agregacja-hierarchii, include=FALSE}
+# AGREGACJA HIERARCHICZNA | z `skladniki` budujemy `dane_ts`:
+# ogółem → grupy → kategorie. `aggregate_key` zapewnia spójne sumowanie.
+
+# ============================================================
+# 8. KONSTRUKCJA HIERARCHICZNYCH SZEREGÓW
+# ============================================================
+
+# Tworzymy hierarchię:
+#
+# Poziom 0: Ogółem
+# Poziom 1: Grupa 1, Grupa 2
+# Poziom 2: Siedem kategorii
+#
+# aggregate_key() automatycznie
+# wyznacza odpowiednie agregaty.
+
+dane_ts <- skladniki |>
+  as_tsibble(
+    index = data,
+    key = c(grupa, kategoria)
+  ) |>
+  aggregate_key(
+    grupa / kategoria,
+    mld_usd = sum(mld_usd)
+  )
+```
+
+```{r dane-09-wezly, include=FALSE}
+# INDEKS WĘZŁÓW | `wezly` opisuje poziom i identyfikatory wszystkich
+# węzłów do późniejszego łączenia wykresów oraz modeli.
+
+# ============================================================
+# 9. IDENTYFIKACJA WĘZŁÓW HIERARCHII
+# ============================================================
+
+# Pobieramy wszystkie węzły
+# wygenerowanej hierarchii.
+
+wezly <- dane_ts |>
+  key_data() |>
+  select(-.rows) |>
+  mutate(
+
+    poziom = factor(
+      case_when(
+        is_aggregated(grupa) ~ "Ogółem",
+        is_aggregated(kategoria) ~ "Grupy",
+        TRUE ~ "Kategorie"
+      ),
+      levels = c(
+        "Ogółem",
+        "Grupy",
+        "Kategorie"
+      )
+    ),
+
+    wezel = case_when(
+      poziom == "Ogółem" ~ params$etykieta_sumy,
+      poziom == "Grupy" ~ as.character(grupa),
+      TRUE ~ as.character(kategoria)
+    )
+  ) |>
+  arrange(poziom, wezel) |>
+  mutate(
+    id_wezla = row_number()
+  )
+```
+
+```{r dane-10-zgodnosc-sumy, include=FALSE}
+# KONTROLA SUMY | `kontrola_sumy` łączy miesięczne sumy po kodach
+# z opublikowanym agregatem. Sama różnica będzie pokazana w osobnym chunku.
+
+# ============================================================
+# 10. PORÓWNANIE Z OPUBLIKOWANĄ SUMĄ
+# ============================================================
+
+# Porównujemy dochody ogółem opublikowane
+# przez U.S. Treasury z sumą kodów bazowych.
+
+kontrola_sumy <- sumy_opublikowane |>
+  group_by(data) |>
+  summarise(
+    opublikowana = sum(usd),
+    .groups = "drop"
+  ) |>
+  filter(is.finite(opublikowana)) |>
+  inner_join(
+    pozycje |>
+      group_by(data) |>
+      summarise(
+        suma_kodow = sum(usd),
+        .groups = "drop"
+      ),
+    by = "data"
+  )
+```
+
+```{r dane-11-charakterystyka, include=FALSE}
+# METADANE | liczby grup, miesięcy, kategorii i węzłów oraz opis źródła
+# są wykorzystywane przez opisy i tabele, bez wyświetlania tutaj.
+
+# ============================================================
+# 11. PODSTAWOWE INFORMACJE O ZBIORZE
+# ============================================================
+
+n_grup <- n_distinct(mapa_grup$grupa)
+
+n_kategorii <- nrow(mapa_grup)
+
+n_miesiecy <- length(miesiace)
+
+n_szeregow <- nrow(wezly)
+
+opis_zrodla <- if (nzchar(params$zrodlo)) {
+  paste0(
+    "Źródłem danych jest ",
+    params$zrodlo,
+    "."
+  )
+} else {
+  ""
+}
+```
+
+```{r funkcja-tabela-praca, include=FALSE}
+# DEFINICJA FUNKCJI TABEL | bez renderowania przykładowych tabel.
+# Wszystkie tryby min/max, formatowania liczb i źródeł pozostają bez zmian.
+# Jedyna zmiana zachowania: dla PDF domyślnie używamy [H] zamiast pływania.
+
+# ============================================================
+# tabela_praca() — spójne tabele do pracy inżynierskiej
+# Wymagane pakiety: knitr, kableExtra
+# Obsługiwane formaty: PDF (LaTeX) i HTML
+# Dokumentacja: DOKUMENTACJA_tabela_praca.md
+# ============================================================
+
+#' Tabela wyników do raportu naukowego (HTML / PDF)
+#'
+#' @param dane Ramka danych (data.frame lub tibble), co najmniej 1 wiersz i 1 kolumna.
+#' @param podpis Podpis wyświetlany nad tabelą.
+#' @param nazwy_kolumn Nazwy wyświetlane w nagłówku; domyślnie names(dane).
+#' @param zrodlo Tekst źródła, np. "Opracowanie własne."; NULL / "" ukrywa źródło.
+#' @param miejsca_dz Jedna liczba miejsc po przecinku lub wektor o długości ncol(dane).
+#' @param wyroznienie "brak", "wiersz", "kolumny", "wiersze".
+#' @param kryterium "min" lub "max"; dotyczy trybów "kolumny" i "wiersze".
+#' @param kolumny_oceny NULL (wszystkie kolumny liczbowe), nazwy lub numery
+#'   kolumn liczbowych porównywanych przy automatycznym wyróżnianiu.
+#' @param wyrozniony_wiersz Numer(y) wierszy do pogrubienia w trybie "wiersz".
+#'   Dla zgodności z wcześniejszą wersją podanie tego argumentu bez
+#'   `wyroznienie` automatycznie aktywuje tryb "wiersz".
+#' @param kolor_tekstu Kolor tekstu nagłówka (kod HEX).
+#' @param kolor_tla Kolor tła nagłówka (kod HEX).
+#' @param rozmiar_czcionki Wielkość czcionki tabeli.
+#' @param pelna_szerokosc Czy tabela ma zajmować pełną szerokość (głównie HTML).
+#' @param zatrzymaj_pozycje TRUE (domyślnie) umieszcza tabelę w miejscu
+#'   wywołania dzięki [H] (`HOLD_position`); FALSE dopuszcza przemieszczanie.
+#'   Gdy na stronie brakuje miejsca, tabela może rozpocząć następną stronę.
+#' @param format_wyjscia "auto", "html" lub "latex". W zwykłej sesji R
+#'   "auto" wybiera HTML; przy Knit do PDF — LaTeX.
+#'
+#' @return Obiekt tabeli kableExtra gotowy do wyświetlenia w raporcie.
+#' @details
+#'   * Automatycznie wyróżniane są wszystkie remisy (np. dwa równe minima).
+#'   * NA, NaN, Inf i -Inf nie biorą udziału w wyborze minimum/maksimum.
+#'   * Porównania wykonywane są na liczbach PRZED zaokrągleniem do wyświetlenia.
+#'   * W trybie "wiersze" porównywane wartości muszą mieć porównywalną skalę
+#'     i znaczenie. Np. MAE / RMSE (mld USD) i MASE nie powinny być tak
+#'     porównywane.
+#'
+#' @examples
+#' wyniki <- data.frame(
+#'   Model = c("Naive", "SNaive", "ETS", "ARIMA"),
+#'   MAE = c(10.42, 9.31, 8.75, 8.21),
+#'   RMSE = c(12.80, 12.01, 11.50, 10.95),
+#'   MASE = c(1.08, 0.91, 0.84, 0.80)
+#' )
+#' tabela_praca(wyniki, "Porównanie modeli", wyroznienie = "kolumny",
+#'              kryterium = "min")
+
+tabela_praca <- function(
+    dane,
+    podpis,
+    nazwy_kolumn = names(dane),
+    zrodlo = "Opracowanie własne.",
+    miejsca_dz = 2,
+    wyrozniony_wiersz = NULL,
+    kolor_tekstu = "#1B365D",
+    kolor_tla = "#EEF2F6",
+    rozmiar_czcionki = 10,
+    pelna_szerokosc = FALSE,
+    zatrzymaj_pozycje = TRUE,
+    wyroznienie = "brak",
+    kryterium = "min",
+    kolumny_oceny = NULL,
+    format_wyjscia = "auto"
+) {
+  # --- 1. Sprawdzenie danych i argumentów --------------------
+  if (!is.data.frame(dane) || nrow(dane) < 1L || ncol(dane) < 1L) {
+    stop("'dane' musi być niepustą ramką danych (data.frame/tibble).")
+  }
+  if (!is.character(podpis) || length(podpis) != 1L ||
+      is.na(podpis) || !nzchar(podpis)) {
+    stop("'podpis' musi być niepustym tekstem.")
+  }
+  if (!is.character(nazwy_kolumn) ||
+      length(nazwy_kolumn) != ncol(dane) || anyNA(nazwy_kolumn)) {
+    stop("'nazwy_kolumn' musi zawierać po jednej nazwie na kolumnę.")
+  }
+  if (!is.numeric(miejsca_dz) ||
+      !length(miejsca_dz) %in% c(1L, ncol(dane)) ||
+      any(!is.finite(miejsca_dz)) || any(miejsca_dz < 0) ||
+      any(miejsca_dz != floor(miejsca_dz))) {
+    stop("'miejsca_dz' to nieujemna liczba całkowita lub wektor długości ncol(dane).")
+  }
+
+  # Zgodność ze starszą funkcją:
+  # tabela_praca(..., wyrozniony_wiersz = 2) nadal pogrubia 2. wiersz.
+  if (missing(wyroznienie) && !is.null(wyrozniony_wiersz)) {
+    wyroznienie <- "wiersz"
+  }
+  wyroznienie <- match.arg(
+    wyroznienie, c("brak", "wiersz", "kolumny", "wiersze")
+  )
+  kryterium <- match.arg(kryterium, c("min", "max"))
+  format_wyjscia <- match.arg(format_wyjscia, c("auto", "html", "latex"))
+
+  if (format_wyjscia == "auto") {
+    format_wyjscia <- if (knitr::is_latex_output()) "latex" else "html"
+  }
+
+  if (wyroznienie == "wiersz") {
+    if (is.null(wyrozniony_wiersz) ||
+        !is.numeric(wyrozniony_wiersz) ||
+        length(wyrozniony_wiersz) < 1L ||
+        any(!is.finite(wyrozniony_wiersz)) ||
+        any(wyrozniony_wiersz != floor(wyrozniony_wiersz)) ||
+        any(wyrozniony_wiersz < 1L | wyrozniony_wiersz > nrow(dane))) {
+      stop("Dla 'wyroznienie = \"wiersz\"' podaj poprawny 'wyrozniony_wiersz'.")
+    }
+  }
+
+  # --- 2. Wybór kolumn porównywanych przy min / max ----------
+  porownuj <- wyroznienie %in% c("kolumny", "wiersze")
+  indeksy <- integer(0)
+
+  if (porownuj) {
+    if (is.null(kolumny_oceny)) {
+      indeksy <- which(vapply(dane, is.numeric, logical(1)))
+    } else if (is.character(kolumny_oceny)) {
+      indeksy <- match(kolumny_oceny, names(dane))
+    } else if (is.numeric(kolumny_oceny)) {
+      indeksy <- kolumny_oceny
+    } else {
+      stop("'kolumny_oceny' podaj jako nazwy lub numery kolumn liczbowych.")
+    }
+
+    if (!length(indeksy) || anyNA(indeksy) ||
+        any(!is.finite(indeksy)) || any(indeksy != floor(indeksy)) ||
+        any(indeksy < 1 | indeksy > ncol(dane)) ||
+        anyDuplicated(indeksy)) {
+      stop("'kolumny_oceny' musi wskazywać istniejące, różne kolumny.")
+    }
+    if (!all(vapply(dane[indeksy], is.numeric, logical(1)))) {
+      stop("Porównywać można wyłącznie kolumny liczbowe.")
+    }
+  }
+
+  # --- 3. Wyznaczenie komórek do pogrubienia -----------------
+  pogrub <- matrix(FALSE, nrow = nrow(dane), ncol = ncol(dane))
+
+  if (wyroznienie == "kolumny") {
+    for (j in indeksy) {
+      x <- dane[[j]]
+      dostepne <- which(is.finite(x))
+      if (!length(dostepne)) next
+      ekstremum <- if (kryterium == "min") {
+        min(x[dostepne])
+      } else {
+        max(x[dostepne])
+      }
+      pogrub[dostepne, j] <- x[dostepne] == ekstremum
+    }
+  }
+
+  if (wyroznienie == "wiersze") {
+    for (i in seq_len(nrow(dane))) {
+      wartosci <- vapply(indeksy, function(j) {
+        as.numeric(dane[[j]][i])
+      }, numeric(1))
+      dostepne <- which(is.finite(wartosci))
+      if (!length(dostepne)) next
+      ekstremum <- if (kryterium == "min") {
+        min(wartosci[dostepne])
+      } else {
+        max(wartosci[dostepne])
+      }
+      najlepsze <- dostepne[wartosci[dostepne] == ekstremum]
+      pogrub[i, indeksy[najlepsze]] <- TRUE
+    }
+  }
+
+  # --- 4. Tabela i jednolity styl ----------------------------
+  wyrownanie <- ifelse(
+    vapply(dane, is.numeric, logical(1)), "r", "l"
+  )
+  digits_vec <- rep(miejsca_dz, length.out = ncol(dane))
+
+  tab <- kableExtra::kbl(
+    dane,
+    format = format_wyjscia,
+    booktabs = TRUE,
+    row.names = FALSE,
+    caption = podpis,
+    col.names = nazwy_kolumn,
+    align = wyrownanie,
+    digits = digits_vec,
+    format.args = list(decimal.mark = ",", big.mark = " "),
+    escape = TRUE
+  )
+
+  tab <- kableExtra::kable_styling(
+    tab,
+    latex_options = if (zatrzymaj_pozycje) "HOLD_position" else "basic",
+    full_width = pelna_szerokosc,
+    font_size = rozmiar_czcionki,
+    position = "center"
+  )
+
+  tab <- kableExtra::row_spec(
+    tab, 0,
+    bold = TRUE,
+    color = kolor_tekstu,
+    background = kolor_tla
+  )
+
+  # --- 5. Pogrubienie wybranych wierszy / komórek -----------
+  if (wyroznienie == "wiersz") {
+    tab <- kableExtra::row_spec(tab, unique(wyrozniony_wiersz), bold = TRUE)
+  }
+
+  if (porownuj) {
+    for (j in indeksy) {
+      if (any(pogrub[, j])) {
+        # column_spec obsługuje logiczny wektor pogrubień po wierszach.
+        # Pozostawiamy escape=TRUE, więc specjalne znaki w danych są bezpieczne.
+        tab <- kableExtra::column_spec(tab, column = j, bold = pogrub[, j])
+      }
+    }
+  }
+
+  # --- 6. Źródło pod tabelą ---------------------------------
+  if (!is.null(zrodlo)) {
+    if (!is.character(zrodlo) || length(zrodlo) != 1L || is.na(zrodlo)) {
+      stop("'zrodlo' powinno być pojedynczym tekstem, NULL lub pustym tekstem.")
+    }
+    if (nzchar(zrodlo)) {
+      tab <- kableExtra::footnote(
+        tab,
+        general = zrodlo,
+        general_title = "Źródło: ",
+        footnote_as_chunk = TRUE,
+        threeparttable = (format_wyjscia == "latex"),
+        fixed_small_size = TRUE,
+        title_format = "italic"
+      )
+    }
+  }
+
+  return(tab)
+}
+```
+
+```{r funkcja-wykres-kolowy, include=FALSE}
+
+# ============================================================
+# wykres_kolowy() — wykresy do pracy inżynierskiej
+# Wymagane pakiety: ggplot2, dplyr, knitr, stringr
+# Obsługiwane formaty: PDF (LaTeX) i HTML
+#
+# Wykresy kołowe i pierścieniowe ze spójną kolorystyką.
+# Duże udziały opisujemy wewnątrz segmentów,
+# małe udziały — na zewnątrz z liniami prowadzącymi.
+#
+# Podpis i źródło generowane są automatycznie.
+# Nie trzeba ustawiać fig.cap.
+# ============================================================
+
+#' Wykres kołowy lub pierścieniowy do raportu naukowego
+#'
+#' @param dane Ramka danych (data.frame lub tibble).
+#' @param podpis Podpis rysunku, numerowany automatycznie w PDF.
+#' @param kategoria Nazwa kolumny z nazwami kategorii.
+#' @param wartosc Nazwa kolumny z wartościami liczbowymi.
+#' @param zrodlo Źródło pod rysunkiem; NULL lub "" ukrywa źródło.
+#' @param typ "pierscieniowy" albo "kolowy".
+#' @param kolory Wektor kolorów HEX; NULL używa palety raportu.
+#' @param sortuj TRUE sortuje kategorie malejąco.
+#' @param procenty_legenda TRUE dodaje procenty do legendy.
+#' @param procenty_wycinki TRUE pokazuje procenty na dużych segmentach.
+#' @param prog_etykiety Granica udziału dla etykiet wewnętrznych,
+#'   np. 0.05 oznacza 5%.
+#' @param etykiety_zewnetrzne TRUE pokazuje małe udziały poza kołem.
+#' @param odstep_etykiet Minimalny pionowy odstęp między zewnętrznymi
+#'   etykietami, wyrażony w jednostkach współrzędnych wykresu.
+#' @param kolor_linii Kolor linii prowadzących do małych segmentów.
+#' @param napis_srodka Opcjonalny napis w środku pierścienia.
+#' @param miejsca_dz Liczba miejsc po przecinku.
+#' @param kolor_tekstu Kolor tekstu legendy i etykiet zewnętrznych.
+#' @param kolor_tla Tło etykiet w trybie "ramka".
+#' @param rozmiar_czcionki Podstawowa wielkość tekstu.
+#' @param legenda "right", "left", "top", "bottom" albo "none".
+#' @param szerokosc Szerokość grafiki w calach.
+#' @param wysokosc Wysokość grafiki w calach.
+#' @param zatrzymaj_pozycje TRUE używa [H] w LaTeX.
+#' @param tytul_legendy Nagłówek legendy; NULL usuwa nagłówek.
+#' @param zawijanie_legendy Długość wiersza etykiety legendy.
+#' @param styl_etykiet "tekst" lub "ramka" dla dużych segmentów.
+#' @param grubosc_obramowania Grubość białych granic segmentów.
+#'
+#' @return Poza Knit obiekt ggplot; podczas Knit gotowy rysunek
+#'   z podpisem i źródłem w PDF albo HTML.
+#'
+#' @details
+#'   * Powtarzające się kategorie są sumowane.
+#'   * Udziały obliczane są przed zaokrągleniem.
+#'   * Wartości muszą być nieujemne i skończone.
+#'   * Procenty dużych segmentów mają biały, pogrubiony tekst.
+#'   * Procenty małych segmentów mają linie prowadzące.
+#'   * Etykiety zewnętrzne są rozsuwane osobno po obu stronach.
+#'   * Kategorie o wartości zero nie mają widocznego segmentu.
+#'   * Podpis i źródło nie są częścią obrazu ggplot.
+#'   * W jednym chunku wywołujemy funkcję jeden raz.
+#'
+#' @examples
+#' wykres_kolowy(
+#'   dane = udzialy,
+#'   podpis = "Struktura dochodów federalnych USA",
+#'   kategoria = "kategoria",
+#'   wartosc = "lacznie"
+#' )
+
+wykres_kolowy <- function(
+    dane,
+    podpis,
+    kategoria = "kategoria",
+    wartosc = "lacznie",
+    zrodlo = "Opracowanie własne.",
+    typ = "pierscieniowy",
+    kolory = NULL,
+    sortuj = TRUE,
+    procenty_legenda = FALSE,
+    procenty_wycinki = TRUE,
+    prog_etykiety = 0.05,
+    etykiety_zewnetrzne = TRUE,
+    odstep_etykiet = 0.1,
+    kolor_linii = "#627A94",
+    napis_srodka = NULL,
+    miejsca_dz = 1,
+    kolor_tekstu = "#1B365D",
+    kolor_tla = "#EEF2F6",
+    rozmiar_czcionki = 11,
+    legenda = "right",
+    szerokosc = 7.5,
+    wysokosc = 4.8,
+    zatrzymaj_pozycje = TRUE,
+    tytul_legendy = "Kategoria",
+    zawijanie_legendy = 28,
+    styl_etykiet = "tekst",
+    grubosc_obramowania = 0.8
+) {
+
+  # --- 1. Walidacja argumentów -------------------------------
+
+  typ <- match.arg(
+    typ, c("pierscieniowy", "kolowy")
+  )
+
+  legenda <- match.arg(
+    legenda, c("right", "left", "top", "bottom", "none")
+  )
+
+  styl_etykiet <- match.arg(
+    styl_etykiet, c("tekst", "ramka")
+  )
+
+  if (!is.data.frame(dane) || nrow(dane) < 1L) {
+    stop("'dane' musi być niepustą ramką danych.")
+  }
+
+  if (!all(c(kategoria, wartosc) %in% names(dane))) {
+    stop("Brakuje wymaganych kolumn w 'dane'.")
+  }
+
+  if (!is.numeric(dane[[wartosc]])) {
+    stop("Kolumna wartości musi być liczbowa.")
+  }
+
+  if (anyNA(dane[[kategoria]]) ||
+      any(!nzchar(trimws(as.character(dane[[kategoria]]))))) {
+    stop("Nazwy kategorii nie mogą być puste.")
+  }
+
+  if (any(!is.finite(dane[[wartosc]])) ||
+      any(dane[[wartosc]] < 0)) {
+    stop("Wartości muszą być nieujemne i skończone.")
+  }
+
+  if (!is.character(podpis) ||
+      length(podpis) != 1L ||
+      is.na(podpis) || !nzchar(podpis)) {
+    stop("'podpis' musi być niepustym tekstem.")
+  }
+
+  if (!is.null(zrodlo) &&
+      (!is.character(zrodlo) ||
+       length(zrodlo) != 1L || is.na(zrodlo))) {
+    stop("'zrodlo' musi być tekstem, NULL lub ''.")
+  }
+
+  if (!is.numeric(miejsca_dz) ||
+      length(miejsca_dz) != 1L ||
+      !is.finite(miejsca_dz) ||
+      miejsca_dz < 0 ||
+      miejsca_dz != floor(miejsca_dz)) {
+    stop("'miejsca_dz' musi być liczbą całkowitą >= 0.")
+  }
+
+  if (!is.numeric(prog_etykiety) ||
+      length(prog_etykiety) != 1L ||
+      !is.finite(prog_etykiety) ||
+      prog_etykiety < 0 ||
+      prog_etykiety > 1) {
+    stop("'prog_etykiety' musi należeć do [0, 1].")
+  }
+
+  if (!is.numeric(odstep_etykiet) ||
+      length(odstep_etykiet) != 1L ||
+      !is.finite(odstep_etykiet) ||
+      odstep_etykiet <= 0) {
+    stop("'odstep_etykiet' musi być dodatnią liczbą.")
+  }
+
+  if (!is.numeric(szerokosc) ||
+      !is.numeric(wysokosc) ||
+      length(szerokosc) != 1L ||
+      length(wysokosc) != 1L ||
+      !is.finite(szerokosc) ||
+      !is.finite(wysokosc) ||
+      szerokosc <= 0 || wysokosc <= 0) {
+    stop("Wymiary wykresu muszą być dodatnie.")
+  }
+
+  if (!is.numeric(grubosc_obramowania) ||
+      length(grubosc_obramowania) != 1L ||
+      !is.finite(grubosc_obramowania) ||
+      grubosc_obramowania < 0) {
+    stop("'grubosc_obramowania' musi być nieujemna.")
+  }
+
+  if (!is.numeric(zawijanie_legendy) ||
+      length(zawijanie_legendy) != 1L ||
+      !is.finite(zawijanie_legendy) ||
+      zawijanie_legendy < 10) {
+    stop("'zawijanie_legendy' musi być liczbą >= 10.")
+  }
+
+  # --- 2. Przygotowanie danych -------------------------------
+
+  # Pobieramy nazwy kategorii oraz odpowiadające im wartości.
+  # Powtarzające się kategorie łączymy przez sumowanie.
+
+  pozycje <- data.frame(
+    kategoria = as.character(dane[[kategoria]]),
+    wartosc = dane[[wartosc]]
+  )
+
+  kolejnosc <- unique(pozycje$kategoria)
+
+  pozycje <- pozycje |>
+    dplyr::group_by(kategoria) |>
+    dplyr::summarise(
+      wartosc = sum(wartosc),
+      .groups = "drop"
+    )
+
+  if (sortuj) {
+
+    pozycje <- pozycje |>
+      dplyr::arrange(dplyr::desc(wartosc))
+
+  } else {
+
+    pozycje <- pozycje[
+      match(kolejnosc, pozycje$kategoria), ,
+      drop = FALSE
+    ]
+  }
+
+  # --- 3. Obliczenie udziałów -------------------------------
+
+  # Udział = wartość kategorii / suma wszystkich wartości.
+  #
+  # Do geometrii wykorzystujemy wartości niezaokrąglone.
+  # Zaokrąglamy jedynie tekst procentowy.
+
+  suma <- sum(pozycje$wartosc)
+
+  if (!is.finite(suma) || suma <= 0) {
+    stop("Suma wartości musi być dodatnia.")
+  }
+
+  pozycje$udzial <- pozycje$wartosc / suma
+
+  pozycje$procent <- paste0(
+    formatC(
+      100 * pozycje$udzial,
+      format = "f",
+      digits = miejsca_dz,
+      decimal.mark = ","
+    ),
+    "%"
+  )
+
+  nazwy <- pozycje$kategoria
+
+  pozycje$kategoria <- factor(
+    pozycje$kategoria,
+    levels = nazwy
+  )
+
+  # --- 4. Kolorystyka ---------------------------------------
+
+  # Priorytet:
+  # 1. Kolory podane przez użytkownika.
+  # 2. Obiekt paleta z R Markdown.
+  # 3. Domyślna paleta finansowa A.
+
+  if (is.null(kolory)) {
+
+    kolory <- get0(
+      "paleta",
+      inherits = TRUE,
+      ifnotfound = c(
+        "#1B365D", "#D97724", "#2E6F40",
+        "#8C2D19", "#4A7C9B", "#E5B25D",
+        "#5C5346", "#6B8E23", "#8E6C8A",
+        "#A3B18A"
+      )
+    )
+  }
+
+  if (!is.character(kolory) || anyNA(kolory)) {
+    stop("'kolory' musi być wektorem kolorów.")
+  }
+
+  if (!is.null(names(kolory)) &&
+      all(nzchar(names(kolory)))) {
+
+    if (!all(nazwy %in% names(kolory))) {
+      stop("Brakuje kolorów dla niektórych kategorii.")
+    }
+
+    paleta_wykresu <- kolory[nazwy]
+
+  } else {
+
+    if (length(kolory) < length(nazwy)) {
+      stop("Za mało kolorów dla kategorii.")
+    }
+
+    paleta_wykresu <- stats::setNames(
+      unname(kolory[seq_along(nazwy)]),
+      nazwy
+    )
+  }
+
+  # --- 5. Obliczenie geometrii segmentów --------------------
+
+  # Zamiast coord_polar() wyznaczamy współrzędne koła
+  # bezpośrednio w układzie kartezjańskim.
+  #
+  # Umożliwia to precyzyjne rysowanie linii prowadzących.
+  #
+  # Kąt 0 znajduje się na godzinie 12.
+  # Kąt rośnie zgodnie z ruchem wskazówek zegara.
+  #
+  # Zachowujemy kolejność wycinków ze starszego
+  # wykresu, w którym geom_col() stosował
+  # odwrotną kolejność układania kategorii.
+
+  pozycje$koniec <- 1 - cumsum(pozycje$udzial) +
+    pozycje$udzial
+
+  pozycje$poczatek <- pozycje$koniec -
+    pozycje$udzial
+
+  pozycje$kat_poczatek <- 2 * pi * pozycje$poczatek
+  pozycje$kat_koniec <- 2 * pi * pozycje$koniec
+
+  pozycje$kat_srodek <- (
+    pozycje$kat_poczatek +
+    pozycje$kat_koniec
+  ) / 2
+
+  # Promień zewnętrzny zawsze wynosi 1.
+  # W trybie pierścieniowym pozostawiamy pusty środek.
+
+  r_zewn <- 1
+  r_wewn <- if (typ == "pierscieniowy") 0.50 else 0
+
+  # Tworzymy wielokąty reprezentujące wycinki.
+  # Każdy wycinek składa się z punktów
+  # na okręgu zewnętrznym i wewnętrznym.
+
+  segmenty <- lapply(seq_len(nrow(pozycje)), function(i) {
+
+    if (pozycje$udzial[i] <= 0) {
+      return(NULL)
+    }
+
+    katy <- seq(
+      pozycje$kat_poczatek[i],
+      pozycje$kat_koniec[i],
+      length.out = 181L
+    )
+
+    if (r_wewn > 0) {
+
+      x <- c(
+        r_zewn * sin(katy),
+        r_wewn * sin(rev(katy))
+      )
+
+      y <- c(
+        r_zewn * cos(katy),
+        r_wewn * cos(rev(katy))
+      )
+
+    } else {
+
+      x <- c(0, r_zewn * sin(katy), 0)
+      y <- c(0, r_zewn * cos(katy), 0)
+    }
+
+    data.frame(
+      kategoria = pozycje$kategoria[i],
+      x = x,
+      y = y
+    )
+  })
+
+  segmenty <- do.call(rbind, segmenty)
+
+  # --- 6. Pozycje procentów wewnątrz wycinków ---------------
+
+  # Etykieta znajduje się na dwusiecznej kąta wycinka.
+  # Wykorzystujemy środek szerokości pierścienia.
+
+  r_etykiety <- (r_wewn + r_zewn) / 2
+
+  pozycje$x_wewn <- r_etykiety *
+    sin(pozycje$kat_srodek)
+
+  pozycje$y_wewn <- r_etykiety *
+    cos(pozycje$kat_srodek)
+
+  duze <- pozycje |>
+    dplyr::filter(
+      udzial >= prog_etykiety,
+      udzial > 0
+    )
+
+  # --- 7. Pozycje małych etykiet na zewnątrz ----------------
+
+  # Wybieramy kategorie o udziałach poniżej progu.
+  # Przykład:
+  #
+  # 49,7% -> etykieta wewnętrzna
+  #  2,5% -> etykieta zewnętrzna
+  #
+  # Linie prowadzące zaczynają się przy danym wycinku,
+  # wychodzą poza okrąg i kończą obok napisu.
+
+  male <- pozycje |>
+    dplyr::filter(
+      udzial < prog_etykiety,
+      udzial > 0
+    )
+
+  if (nrow(male) > 0L) {
+
+    male <- male |>
+      dplyr::mutate(
+        strona = ifelse(
+          sin(kat_srodek) >= 0,
+          "prawa",
+          "lewa"
+        ),
+
+        # Początek linii tuż poza okręgiem.
+        x_start = 1.01 * sin(kat_srodek),
+        y_start = 1.01 * cos(kat_srodek),
+
+        # Punkt załamania linii.
+        x_zalamanie = 1.12 * sin(kat_srodek),
+        y_zalamanie = 1.12 * cos(kat_srodek),
+
+        # Koniec linii i miejsce tekstu.
+        x_koniec = ifelse(
+          strona == "prawa", 1.19, -1.19
+        ),
+
+        x_napis = ifelse(
+          strona == "prawa", 1.24, -1.24
+        ),
+
+        hjust_napis = ifelse(
+          strona == "prawa", 0, 1
+        ),
+
+        y_napis = y_start * 1.14
+      )
+
+    # Rozsuwamy etykiety osobno po lewej i prawej stronie.
+    # Ich kolejność pionowa odpowiada kolejności wycinków.
+    #
+    # Dzięki temu linie nie muszą się krzyżować,
+    # a małe wartości nie nachodzą na siebie.
+
+    for (bok in c("prawa", "lewa")) {
+
+      idx <- which(male$strona == bok)
+
+      if (length(idx) == 0L) next
+
+      idx <- idx[
+        order(male$y_start[idx], decreasing = TRUE)
+      ]
+
+      # Maksymalny zakres etykiet: od -1,2 do 1,2.
+      # Dla większej liczby etykiet odstęp jest zmniejszany.
+
+      odstep <- min(
+        odstep_etykiet,
+        2.4 / max(1, length(idx) - 1L)
+      )
+
+      pozycje_y <- pmax(
+        -1.2,
+        pmin(1.2, male$y_napis[idx])
+      )
+
+      if (length(idx) > 1L) {
+
+        for (j in 2:length(idx)) {
+
+          pozycje_y[j] <- min(
+            pozycje_y[j],
+            pozycje_y[j - 1L] - odstep
+          )
+        }
+      }
+
+      # W razie potrzeby przesuwamy cały zestaw etykiet,
+      # aby zmieścił się w dostępnym obszarze.
+
+      if (min(pozycje_y) < -1.2) {
+
+        pozycje_y <- pozycje_y +
+          (-1.2 - min(pozycje_y))
+      }
+
+      if (max(pozycje_y) > 1.2) {
+
+        pozycje_y <- pozycje_y -
+          (max(pozycje_y) - 1.2)
+      }
+
+      male$y_napis[idx] <- pozycje_y
+    }
+  }
+
+  # --- 8. Przygotowanie legendy -----------------------------
+
+  # Długie nazwy kategorii zawijamy w legendzie.
+  # Nie zmieniamy przy tym nazw w ramce danych.
+
+  nazwy_legendy <- stringr::str_wrap(
+    nazwy,
+    width = zawijanie_legendy
+  )
+
+  etykiety_legendy <- if (procenty_legenda) {
+
+    paste0(
+      nazwy_legendy,
+      " (",
+      pozycje$procent,
+      ")"
+    )
+
+  } else {
+    nazwy_legendy
+  }
+
+  # --- 9. Generowanie pierścienia ---------------------------
+
+  # geom_polygon() rysuje wycinki w wyliczonych
+  # wcześniej współrzędnych.
+  #
+  # coord_fixed() zachowuje rzeczywiste proporcje koła.
+  # Białe obramowanie oddziela kategorie.
+
+  p <- ggplot2::ggplot(
+    segmenty,
+    ggplot2::aes(
+      x = x,
+      y = y,
+      group = kategoria,
+      fill = kategoria
+    )
+  ) +
+
+    ggplot2::geom_polygon(
+      colour = "white",
+      linewidth = grubosc_obramowania
+    ) +
+
+    ggplot2::coord_fixed(
+      xlim = c(-1.67, 1.67),
+      ylim = c(-1.32, 1.32),
+      expand = FALSE,
+      clip = "off"
+    ) +
+
+    ggplot2::scale_fill_manual(
+      values = paleta_wykresu,
+      breaks = nazwy,
+      labels = etykiety_legendy,
+      drop = FALSE
+    ) +
+
+    ggplot2::labs(
+      fill = tytul_legendy
+    ) +
+
+    ggplot2::theme_void(
+      base_size = rozmiar_czcionki
+    ) +
+
+    ggplot2::theme(
+      text = ggplot2::element_text(
+        colour = kolor_tekstu
+      ),
+
+      legend.position = legenda,
+
+      legend.title = ggplot2::element_text(
+        size = rozmiar_czcionki,
+        face = "bold",
+        colour = kolor_tekstu
+      ),
+
+      legend.text = ggplot2::element_text(
+        size = rozmiar_czcionki * 0.92,
+        colour = kolor_tekstu,
+        lineheight = 1
+      ),
+
+      legend.key.width = grid::unit(0.5, "cm"),
+      legend.key.height = grid::unit(0.52, "cm"),
+      legend.spacing.y = grid::unit(0.08, "cm"),
+
+      plot.margin = ggplot2::margin(
+        5, 8, 5, 8
+      )
+    )
+
+  # --- 10. Procenty na dużych segmentach --------------------
+
+  # Duże segmenty oznaczamy białym pogrubionym tekstem.
+  # Jest to ten sam styl, który był stosowany
+  # w pierwszym wariancie wykresów finansowych.
+
+  if (procenty_wycinki && nrow(duze) > 0L) {
+
+    if (styl_etykiet == "tekst") {
+
+      p <- p +
+        ggplot2::geom_text(
+          data = duze,
+          ggplot2::aes(
+            x = x_wewn,
+            y = y_wewn,
+            label = procent
+          ),
+          inherit.aes = FALSE,
+          colour = "white",
+          fontface = "bold",
+          size = 3.5,
+          show.legend = FALSE
+        )
+
+    } else {
+
+      p <- p +
+        ggplot2::geom_label(
+          data = duze,
+          ggplot2::aes(
+            x = x_wewn,
+            y = y_wewn,
+            label = procent
+          ),
+          inherit.aes = FALSE,
+          fill = kolor_tla,
+          colour = kolor_tekstu,
+          fontface = "bold",
+          size = 3.2,
+          label.size = 0,
+          show.legend = FALSE
+        )
+    }
+  }
+
+  # --- 11. Linie prowadzące do małych segmentów -------------
+
+  # Każda linia ma dwa odcinki:
+  #
+  # 1. Krótki odcinek wychodzący na zewnątrz koła.
+  # 2. Odcinek biegnący do pozycji etykiety.
+  #
+  # Ten sposób ułatwia rozróżnienie sąsiednich
+  # bardzo małych segmentów.
+
+  if (etykiety_zewnetrzne && nrow(male) > 0L) {
+
+    p <- p +
+
+      # Pierwszy odcinek: wyjście z wycinka.
+      ggplot2::geom_segment(
+        data = male,
+        ggplot2::aes(
+          x = x_start,
+          y = y_start,
+          xend = x_zalamanie,
+          yend = y_zalamanie
+        ),
+        inherit.aes = FALSE,
+        colour = kolor_linii,
+        linewidth = 0.3
+      ) +
+
+      # Drugi odcinek: połączenie z etykietą.
+      ggplot2::geom_segment(
+        data = male,
+        ggplot2::aes(
+          x = x_zalamanie,
+          y = y_zalamanie,
+          xend = x_koniec,
+          yend = y_napis
+        ),
+        inherit.aes = FALSE,
+        colour = kolor_linii,
+        linewidth = 0.4
+      ) +
+
+      # Procent poza kołem.
+      ggplot2::geom_text(
+        data = male,
+        ggplot2::aes(
+          x = x_napis,
+          y = y_napis,
+          label = procent,
+          hjust = hjust_napis
+        ),
+        inherit.aes = FALSE,
+        colour = kolor_tekstu,
+        fontface = "bold",
+        size = 3.5,
+        show.legend = FALSE
+      )
+  }
+
+  # --- 12. Opcjonalny napis centralny -----------------------
+
+  # Domyślnie środek pierścienia pozostaje pusty.
+  # Napis można włączyć argumentem napis_srodka.
+
+  if (
+    typ == "pierscieniowy" &&
+    !is.null(napis_srodka) &&
+    length(napis_srodka) == 1L &&
+    !is.na(napis_srodka) &&
+    nzchar(napis_srodka)
+  ) {
+
+    p <- p +
+      ggplot2::annotate(
+        "text",
+        x = 0,
+        y = 0,
+        label = napis_srodka,
+        colour = kolor_tekstu,
+        fontface = "bold",
+        size = rozmiar_czcionki / 3
+      )
+  }
+
+  # --- 13. Renderowanie w R Markdown ------------------------
+
+  # Poza Knit zwracamy zwykły obiekt ggplot.
+  # Podczas Knit zapisujemy wykres do pliku i tworzymy
+  # numerowany podpis, bez konieczności używania fig.cap.
+
+  pdf <- knitr::is_latex_output()
+  html <- knitr::is_html_output()
+
+  if (!pdf && !html) {
+    return(p)
+  }
+
+  rozszerzenie <- if (pdf) "pdf" else "png"
+
+  sciezka <- knitr::fig_path(
+    rozszerzenie,
+    number = 1L
+  )
+
+  dir.create(
+    dirname(sciezka),
+    recursive = TRUE,
+    showWarnings = FALSE
+  )
+
+  if (pdf) {
+
+    # PDF wektorowy zachowuje ostrość podczas skalowania.
+
+    ggplot2::ggsave(
+      filename = sciezka,
+      plot = p,
+      device = grDevices::cairo_pdf,
+      width = szerokosc,
+      height = wysokosc,
+      units = "in",
+      bg = "white"
+    )
+
+  } else {
+
+    # PNG przeznaczony do raportu HTML.
+
+    ggplot2::ggsave(
+      filename = sciezka,
+      plot = p,
+      device = "png",
+      width = szerokosc,
+      height = wysokosc,
+      units = "in",
+      dpi = 180,
+      bg = "white"
+    )
+  }
+
+  # --- 14. Funkcje zabezpieczające podpisy ------------------
+
+  # Specjalne znaki LaTeX, takie jak % lub _,
+  # nie mogą pozostać niezmienione w podpisie.
+
+  escape_latex <- function(x) {
+
+    slownik <- c(
+      "\\" = "\\textbackslash{}",
+      "{" = "\\{",
+      "}" = "\\}",
+      "#" = "\\#",
+      "$" = "\\$",
+      "%" = "\\%",
+      "&" = "\\&",
+      "_" = "\\_",
+      "~" = "\\textasciitilde{}",
+      "^" = "\\textasciicircum{}"
+    )
+
+    znaki <- strsplit(x, "", fixed = TRUE)[[1]]
+    zamiany <- slownik[znaki]
+
+    do_zamiany <- !is.na(zamiany)
+
+    znaki[do_zamiany] <- unname(
+      zamiany[do_zamiany]
+    )
+
+    paste0(znaki, collapse = "")
+  }
+
+  escape_html <- function(x) {
+    x <- gsub("&", "&amp;", x, fixed = TRUE)
+    x <- gsub("<", "&lt;", x, fixed = TRUE)
+    x <- gsub(">", "&gt;", x, fixed = TRUE)
+    x <- gsub('"', "&quot;", x, fixed = TRUE)
+    x
+  }
+
+  # --- 15. Podpis, źródło i identyfikator --------------------
+
+  # Identyfikator rysunku pobieramy z nazwy chunka.
+
+  identyfikator <- knitr::opts_current$get("label")
+
+  identyfikator <- gsub(
+    "[^A-Za-z0-9_-]",
+    "-",
+    identyfikator
+  )
+
+  pokaz_zrodlo <- !is.null(zrodlo) && nzchar(zrodlo)
+
+  if (pdf) {
+
+    # W PDF stosujemy środowisko figure.
+    # Opcja H ogranicza przenoszenie rysunku.
+
+    pozycja <- if (zatrzymaj_pozycje) {
+      "H"
+    } else {
+      "htbp"
+    }
+
+    zrodlo_latex <- if (pokaz_zrodlo) {
+      paste0(
+        "{\\footnotesize\\itshape Źródło: ",
+        escape_latex(zrodlo),
+        "\\par}\n"
+      )
+    } else {
+      ""
+    }
+
+    wynik <- paste0(
+      "\n\\begin{figure}[", pozycja, "]\n",
+      "\\centering\n",
+      "\\includegraphics[width=0.99\\linewidth]{",
+      gsub("\\", "/", sciezka, fixed = TRUE),
+      "}\n",
+      "\\caption{", escape_latex(podpis), "}\n",
+      "\\label{fig:", identyfikator, "}\n",
+      zrodlo_latex,
+      "\\end{figure}\n"
+    )
+
+  } else {
+
+    # W HTML tworzymy element figure z podpisem.
+
+    zrodlo_html <- if (pokaz_zrodlo) {
+      paste0(
+        "<div><small><em>Źródło: ",
+        escape_html(zrodlo),
+        "</em></small></div>"
+      )
+    } else {
+      ""
+    }
+
+    wynik <- paste0(
+      '\n<figure id="fig-', identyfikator,
+      '" style="text-align:center;">\n',
+      '<img src="', escape_html(sciezka),
+      '" alt="', escape_html(podpis),
+      '" style="max-width:99%;height:auto;">\n',
+      "<figcaption>",
+      escape_html(podpis),
+      zrodlo_html,
+      "</figcaption>\n",
+      "</figure>\n"
+    )
+  }
+
+  # --- 16. Zwrócenie gotowego rysunku -----------------------
+
+  # asis_output() przekazuje gotowy kod LaTeX/HTML
+  # bezpośrednio do dokumentu.
+  #
+  # Nie należy dodatkowo wywoływać cat().
+
+  return(
+    knitr::asis_output(
+      paste0("\n", wynik, "\n")
+    )
+  )
+}
+
+```
+
+```{r funkcje-wykresow-eda, include=FALSE}
+# ============================================================
+# FUNKCJE WIZUALIZACYJNE — ANALIZA EDA
+# ============================================================
+# Ten chunk DEFINIUJE trzy funkcje, nie rysuje wykresów:
+#   renderuj_rysunki_pracy() — zapis, podpisy i źródła PDF/HTML,
+#   wykres_szeregow()       — miesięczne przebiegi historyczne,
+#   wykres_sezonowosci()    — profile sezonowe z wyróżnieniem roku.
+#
+# Wymagane: ggplot2, dplyr, knitr, scales, obiekty `wyglad`
+# i `motyw_szeregow` z wcześniejszych chunków raportu.
+# Nie trzeba podawać fig.cap w chunkach wywołujących.
+# ============================================================
+
+
+# ============================================================
+# 1. renderuj_rysunki_pracy() — wspólny mechanizm wyjścia
+# ============================================================
+
+#' Osadzanie i numerowanie wykresów w raporcie (PDF/HTML)
+#'
+#' @param wykresy Niepusta lista obiektów ggplot.
+#' @param podpis Podpis rysunku; kolejne części dostają numer części.
+#' @param zrodlo Źródło pod rysunkiem; NULL lub "" ukrywa źródło.
+#' @param szerokosc Szerokość pliku graficznego w calach.
+#' @param wysokosc Wysokość pliku graficznego w calach.
+#' @param zatrzymaj_pozycje TRUE używa środowiska figure[H] w PDF.
+#'
+#' @return Podczas Knit: kod LaTeX/HTML klasy asis_output;
+#'   poza Knit: ggplot albo lista ggplotów.
+#'
+#' @details
+#'   * Pliki PDF zawierają grafikę wektorową.
+#'   * Każda część otrzymuje własny podpis, numer i źródło.
+#'   * Funkcja nie korzysta z fig.cap, aby uniknąć dwóch podpisów.
+#'   * Rysunki umieszczane są kolejno w miejscu wywołania.
+
+renderuj_rysunki_pracy <- function(
+    wykresy,
+    podpis,
+    zrodlo = "Opracowanie własne.",
+    szerokosc = 7,
+    wysokosc = 4.8,
+    zatrzymaj_pozycje = TRUE
+) {
+  # --- 1. Kontrola argumentów -------------------------------
+  if (!is.list(wykresy) || length(wykresy) == 0L ||
+      !all(vapply(wykresy, inherits, logical(1), "ggplot"))) {
+    stop("'wykresy' musi być niepustą listą obiektów ggplot.")
+  }
+  if (!is.character(podpis) || length(podpis) != 1L ||
+      is.na(podpis) || !nzchar(podpis)) {
+    stop("'podpis' musi być niepustym tekstem.")
+  }
+  if (!is.null(zrodlo) &&
+      (!is.character(zrodlo) || length(zrodlo) != 1L || is.na(zrodlo))) {
+    stop("'zrodlo' musi być tekstem, NULL albo ''.")
+  }
+  if (!is.numeric(szerokosc) || !is.numeric(wysokosc) ||
+      length(szerokosc) != 1L || length(wysokosc) != 1L ||
+      !is.finite(szerokosc) || !is.finite(wysokosc) ||
+      szerokosc <= 0 || wysokosc <= 0) {
+    stop("'szerokosc' i 'wysokosc' muszą być dodatnie.")
+  }
+
+  # --- 2. Rozpoznanie docelowego formatu --------------------
+  pdf <- knitr::is_latex_output()
+  html <- knitr::is_html_output()
+  if (!pdf && !html) {
+    if (length(wykresy) == 1L) return(wykresy[[1L]])
+    return(wykresy)
+  }
+
+  # --- 3. Bezpieczne podpisy PDF i HTML ---------------------
+  escape_latex <- function(x) {
+    slownik <- c(
+      "\\" = "\\textbackslash{}", "{" = "\\{", "}" = "\\}",
+      "#" = "\\#", "$" = "\\$", "%" = "\\%", "&" = "\\&",
+      "_" = "\\_", "~" = "\\textasciitilde{}",
+      "^" = "\\textasciicircum{}"
+    )
+    znaki <- strsplit(x, "", fixed = TRUE)[[1L]]
+    zamiany <- unname(slownik[znaki])
+    do_zamiany <- !is.na(zamiany)
+    znaki[do_zamiany] <- zamiany[do_zamiany]
+    paste0(znaki, collapse = "")
+  }
+  escape_html <- function(x) {
+    x <- gsub("&", "&amp;", x, fixed = TRUE)
+    x <- gsub("<", "&lt;", x, fixed = TRUE)
+    x <- gsub(">", "&gt;", x, fixed = TRUE)
+    gsub('"', "&quot;", x, fixed = TRUE)
+  }
+
+  # --- 4. Identyfikatory i zapis kolejnych rysunków ---------
+  etykieta_chunka <- knitr::opts_current$get("label")
+  etykieta_chunka <- gsub("[^A-Za-z0-9_-]", "-", etykieta_chunka)
+  liczba_rysunkow <- length(wykresy)
+  fragmenty <- character(liczba_rysunkow)
+
+  for (i in seq_along(wykresy)) {
+    podpis_i <- if (liczba_rysunkow == 1L) podpis else
+      sprintf("%s (część %d z %d)", podpis, i, liczba_rysunkow)
+    rozszerzenie <- if (pdf) "pdf" else "png"
+    sciezka <- knitr::fig_path(rozszerzenie, number = i)
+    dir.create(dirname(sciezka), recursive = TRUE, showWarnings = FALSE)
+
+    if (pdf) {
+      ggplot2::ggsave(
+        filename = sciezka, plot = wykresy[[i]],
+        device = grDevices::cairo_pdf,
+        width = szerokosc, height = wysokosc, units = "in", bg = "white"
+      )
+    } else {
+      ggplot2::ggsave(
+        filename = sciezka, plot = wykresy[[i]], device = "png",
+        width = szerokosc, height = wysokosc, units = "in",
+        dpi = 180, bg = "white"
+      )
+    }
+
+    id_rysunku <- paste0(etykieta_chunka, "-", i)
+    pokaz_zrodlo <- !is.null(zrodlo) && nzchar(zrodlo)
+
+    # --- 5. Numerowany rysunek LaTeX ------------------------
+    if (pdf) {
+      pozycja <- if (zatrzymaj_pozycje) "H" else "htbp"
+      zrodlo_latex <- if (pokaz_zrodlo) paste0(
+        "{\\footnotesize\\itshape Źródło: ",
+        escape_latex(zrodlo), "\\par}\n"
+      ) else ""
+      fragmenty[i] <- paste0(
+        "\n\\begin{figure}[", pozycja, "]\n",
+        "\\centering\n",
+        "\\includegraphics[width=0.98\\linewidth,",
+        "height=0.75\\textheight,keepaspectratio]{",
+        chartr("\\", "/", sciezka), "}\n",
+        "\\caption{", escape_latex(podpis_i), "}\n",
+        "\\label{fig:", id_rysunku, "}\n",
+        zrodlo_latex,
+        "\\end{figure}\n"
+      )
+    } else {
+      # --- 6. Rysunek z podpisem w HTML ---------------------
+      zrodlo_html <- if (pokaz_zrodlo) paste0(
+        "<div><small><em>Źródło: ",
+        escape_html(zrodlo), "</em></small></div>"
+      ) else ""
+      fragmenty[i] <- paste0(
+        '\n<figure id="fig-', id_rysunku,
+        '" style="text-align:center;">\n',
+        '<img src="', escape_html(sciezka), '" alt="',
+        escape_html(podpis_i),
+        '" style="max-width:98%;height:auto;">\n',
+        "<figcaption>", escape_html(podpis_i),
+        zrodlo_html, "</figcaption>\n</figure>\n"
+      )
+    }
+  }
+
+  # --- 7. Przekazanie rysunków do dokumentu -----------------
+  knitr::asis_output(paste(fragmenty, collapse = "\n\n"))
+}
+
+
+# ============================================================
+# 2. wykres_szeregow() — przebiegi historyczne
+# ============================================================
+
+#' Miesięczne przebiegi szeregów hierarchicznych
+#'
+#' @param dane Ramka z: miesiac (Date), mld_usd, panel, id_wezla.
+#' @param podpis Podpis całej serii rysunków.
+#' @param zrodlo Źródło pod rysunkami.
+#' @param data_walidacji Pierwszy miesiąc walidacji (Date), NULL wyłącza.
+#' @param id_wezlow Wektor ID do pokazania; NULL oznacza wszystkie.
+#' @param kolumny Liczba paneli w wierszu, domyślnie 2.
+#' @param wiersze Liczba wierszy paneli na rysunku, domyślnie 2.
+#' @param skale "free_y", "fixed", "free_x" lub "free".
+#' @param kolor_linii Kolor linii historycznej (jeden we wszystkich panelach).
+#' @param kolor_walidacji Kolor tła okresu walidacji.
+#' @param kolor_granicy Kolor przerywanej granicy trening/walidacja.
+#' @param grubosc_linii Grubość linii obserwacji.
+#' @param zaznacz_walidacje TRUE włącza oznaczenie walidacji.
+#' @param rozmiar_czcionki Bazowy rozmiar tekstu.
+#' @param szerokosc Szerokość grafiki w calach.
+#' @param wysokosc Wysokość grafiki w calach.
+#' @param zatrzymaj_pozycje TRUE umieszcza rysunek w figure[H].
+#'
+#' @return Gotowy ggplot lub numerowane rysunki PDF/HTML.
+#'
+#' @details
+#'   * W każdym panelu pokazujemy jeden szereg.
+#'   * Kolor historycznych obserwacji pozostaje jednolity.
+#'   * Zacienienie walidacji nie zasłania linii obserwacji.
+#'   * Osobne skale Y pokazują zmienność także małych kategorii.
+#'   * Funkcja nie zmienia i nie agreguje danych.
+#'
+#' @examples
+#' wykres_szeregow(historia,
+#'   data_walidacji = pierwszy_miesiac_walidacji)
+
+wykres_szeregow <- function(
+    dane,
+    podpis = "Miesięczne wpływy w węzłach hierarchii",
+    zrodlo = "Opracowanie własne na podstawie danych U.S. Treasury.",
+    data_walidacji = NULL,
+    id_wezlow = NULL,
+    kolumny = wyglad$wykres$kolumny,
+    wiersze = wyglad$wykres$wiersze,
+    skale = "free_y",
+    kolor_linii = wyglad$kolory$obserwacje,
+    kolor_walidacji = wyglad$kolory$walidacja,
+    kolor_granicy = wyglad$kolory$granica,
+    grubosc_linii = wyglad$wykres$grubosc_linii,
+    zaznacz_walidacje = TRUE,
+    rozmiar_czcionki = 10,
+    szerokosc = 7,
+    wysokosc = 4.8,
+    zatrzymaj_pozycje = TRUE
+) {
+  # --- 1. Sprawdzenie poprawności danych --------------------
+  wymagane <- c("miesiac", "mld_usd", "panel", "id_wezla")
+  if (!is.data.frame(dane) || nrow(dane) < 1L ||
+      !all(wymagane %in% names(dane))) {
+    stop("Niepoprawne dane dla wykresu szeregów.")
+  }
+  if (!inherits(dane$miesiac, "Date") ||
+      !is.numeric(dane$mld_usd) ||
+      anyNA(dane$miesiac) || anyNA(dane$panel) ||
+      anyNA(dane$id_wezla) || any(!is.finite(dane$mld_usd))) {
+    stop("Niepoprawne typy danych lub brakujące wartości.")
+  }
+  skale <- match.arg(skale, c("free_y", "fixed", "free_x", "free"))
+  if (!is.numeric(kolumny) || !is.numeric(wiersze) ||
+      length(kolumny) != 1L || length(wiersze) != 1L ||
+      any(!is.finite(c(kolumny, wiersze))) ||
+      any(c(kolumny, wiersze) < 1) ||
+      any(c(kolumny, wiersze) != floor(c(kolumny, wiersze)))) {
+    stop("'kolumny' i 'wiersze' muszą być dodatnimi liczbami całkowitymi.")
+  }
+  if (!is.null(data_walidacji) &&
+      (!inherits(data_walidacji, "Date") ||
+       length(data_walidacji) != 1L || is.na(data_walidacji))) {
+    stop("'data_walidacji' musi być pojedynczym obiektem Date.")
+  }
+
+  # --- 2. Wybór węzłów i podział na rysunki -----------------
+  if (!is.null(id_wezlow)) {
+    dane <- dplyr::filter(dane, id_wezla %in% id_wezlow)
+    if (nrow(dane) == 0L) stop("Nie znaleziono wskazanych węzłów.")
+  }
+  identyfikatory <- sort(unique(dane$id_wezla))
+  liczba_paneli <- kolumny * wiersze
+  zestawy <- split(
+    identyfikatory,
+    ceiling(seq_along(identyfikatory) / liczba_paneli)
+  )
+
+  # --- 3. Generowanie kolejnych wykresów -------------------
+  rysunki <- lapply(zestawy, function(ids) {
+    wybrane <- dplyr::filter(dane, id_wezla %in% ids)
+    p <- ggplot2::ggplot(
+      wybrane, ggplot2::aes(x = miesiac, y = mld_usd)
+    )
+
+    # Zacienienie i granicę walidacji rysujemy pod danymi.
+    if (zaznacz_walidacje && !is.null(data_walidacji)) {
+      p <- p +
+        ggplot2::annotate(
+          "rect", xmin = data_walidacji,
+          xmax = max(wybrane$miesiac) + 16,
+          ymin = -Inf, ymax = Inf, fill = kolor_walidacji
+        ) +
+        ggplot2::geom_vline(
+          xintercept = data_walidacji,
+          colour = kolor_granicy,
+          linetype = "dashed", linewidth = 0.35
+        )
+    }
+
+    # Jeden granatowy kolor w całej hierarchii: kolor nie koduje węzła.
+    p +
+      ggplot2::geom_line(
+        colour = kolor_linii, linewidth = grubosc_linii
+      ) +
+      ggplot2::facet_wrap(
+        ggplot2::vars(panel), scales = skale, ncol = kolumny,
+        labeller = ggplot2::labeller(
+          panel = ggplot2::label_wrap_gen(
+            width = wyglad$wykres$zawijanie_etykiet
+          )
+        )
+      ) +
+      ggplot2::scale_x_date(
+        date_labels = "%Y", breaks = scales::breaks_pretty(n = 4)
+      ) +
+      ggplot2::scale_y_continuous(
+        labels = scales::label_number(decimal.mark = ",", big.mark = " ")
+      ) +
+      ggplot2::labs(x = NULL, y = "mld USD") +
+      motyw_szeregow +
+      ggplot2::theme(
+        text = ggplot2::element_text(
+          size = rozmiar_czcionki, colour = wyglad$kolory$tekst
+        ),
+        legend.position = "none"
+      )
+  })
+
+  # --- 4. Podpisy, źródła i numeracja -----------------------
+  renderuj_rysunki_pracy(
+    wykresy = rysunki, podpis = podpis, zrodlo = zrodlo,
+    szerokosc = szerokosc, wysokosc = wysokosc,
+    zatrzymaj_pozycje = zatrzymaj_pozycje
+  )
+}
+
+
+# ============================================================
+# 3. wykres_sezonowosci() — profile sezonowe
+# ============================================================
+
+#' Sezonowe przebiegi miesięczne z wyróżnieniem najnowszego roku
+#'
+#' @param dane Ramka z: nr_miesiaca, rok, mld_usd, panel, id_wezla.
+#' @param podpis Podpis rysunku.
+#' @param zrodlo Źródło pod rysunkiem.
+#' @param id_wezlow Wektor ID węzłów; NULL oznacza wszystkie.
+#' @param kolumny Liczba paneli w wierszu.
+#' @param wiersze Liczba rzędów paneli na rysunku.
+#' @param skale "free_y", "fixed", "free_x" lub "free".
+#' @param kolory Gradient dwóch lub więcej kolorów.
+#' @param grubosc_linii Grubość standardowej linii rocznej.
+#' @param wyroznij_najnowszy_rok TRUE wyróżnia ostatni rok z danych.
+#' @param mnoznik_grubosci Mnożnik grubości linii ostatniego roku.
+#' @param przezroczystosc_starszych Alpha linii starszych roczników.
+#' @param rozmiar_czcionki Rozmiar tekstu.
+#' @param szerokosc Szerokość rysunku w calach.
+#' @param wysokosc Wysokość rysunku w calach.
+#' @param zatrzymaj_pozycje TRUE stosuje [H] w PDF.
+#'
+#' @return Gotowy ggplot lub numerowane rysunki PDF/HTML.
+#'
+#' @details
+#'   * Jeden rok odpowiada jednej linii w każdym panelu.
+#'   * Starsze roczniki są jaśniejsze i bardziej przezroczyste.
+#'   * Najnowszy pełny rok jest na wierzchu i ma grubszą linię.
+#'   * Kolor danego roku pozostaje taki sam na wszystkich rysunkach.
+#'   * Funkcja nie zmienia wartości miesięcznych wpływów.
+#'
+#' @examples
+#' wykres_sezonowosci(sezony, wyroznij_najnowszy_rok = TRUE)
+
+wykres_sezonowosci <- function(
+    dane,
+    podpis = "Sezonowość miesięcznych wpływów federalnych USA",
+    zrodlo = "Opracowanie własne na podstawie danych U.S. Treasury.",
+    id_wezlow = NULL,
+    kolumny = wyglad$wykres$kolumny,
+    wiersze = wyglad$wykres$wiersze,
+    skale = "free_y",
+    kolory = wyglad$kolory$sezony,
+    grubosc_linii = wyglad$wykres$grubosc_linii,
+    wyroznij_najnowszy_rok = TRUE,
+    mnoznik_grubosci = 1.8,
+    przezroczystosc_starszych = 0.65,
+    rozmiar_czcionki = 10,
+    szerokosc = 7,
+    wysokosc = 4.8,
+    zatrzymaj_pozycje = TRUE
+) {
+  # --- 1. Sprawdzenie danych -------------------------------
+  wymagane <- c("nr_miesiaca", "rok", "mld_usd", "panel", "id_wezla")
+  if (!is.data.frame(dane) || nrow(dane) < 1L ||
+      !all(wymagane %in% names(dane))) {
+    stop("Niepoprawne dane dla wykresu sezonowości.")
+  }
+  if (!is.numeric(dane$nr_miesiaca) ||
+      !is.numeric(dane$rok) || !is.numeric(dane$mld_usd) ||
+      any(!is.finite(dane$nr_miesiaca)) ||
+      any(!is.finite(dane$rok)) ||
+      any(!is.finite(dane$mld_usd)) ||
+      anyNA(dane$panel) || anyNA(dane$id_wezla) ||
+      any(!dane$nr_miesiaca %in% 1:12)) {
+    stop("Niepoprawne wartości miesięcy, lat lub dochodów.")
+  }
+  skale <- match.arg(skale, c("free_y", "fixed", "free_x", "free"))
+  if (!is.numeric(kolumny) || !is.numeric(wiersze) ||
+      length(kolumny) != 1L || length(wiersze) != 1L ||
+      any(!is.finite(c(kolumny, wiersze))) ||
+      any(c(kolumny, wiersze) < 1) ||
+      any(c(kolumny, wiersze) != floor(c(kolumny, wiersze)))) {
+    stop("Liczba kolumn i wierszy musi być dodatnia.")
+  }
+  if (!is.character(kolory) || length(kolory) < 2L || anyNA(kolory)) {
+    stop("'kolory' musi zawierać przynajmniej dwa kolory.")
+  }
+  if (!is.numeric(mnoznik_grubosci) ||
+      length(mnoznik_grubosci) != 1L ||
+      !is.finite(mnoznik_grubosci) || mnoznik_grubosci < 1) {
+    stop("'mnoznik_grubosci' musi być liczbą >= 1.")
+  }
+  if (!is.numeric(przezroczystosc_starszych) ||
+      length(przezroczystosc_starszych) != 1L ||
+      !is.finite(przezroczystosc_starszych) ||
+      przezroczystosc_starszych <= 0 ||
+      przezroczystosc_starszych > 1) {
+    stop("'przezroczystosc_starszych' musi należeć do (0, 1].")
+  }
+
+  # --- 2. Wybór węzłów i identyfikacja ostatniego roku ------
+  if (!is.null(id_wezlow)) {
+    dane <- dplyr::filter(dane, id_wezla %in% id_wezlow)
+    if (nrow(dane) == 0L) stop("Nie znaleziono wskazanych węzłów.")
+  }
+  najnowszy_rok <- max(dane$rok)
+  nazwy_miesiecy <- c(
+    "sty", "lut", "mar", "kwi", "maj", "cze",
+    "lip", "sie", "wrz", "paź", "lis", "gru"
+  )
+
+  # Gradient skaluje lata jednakowo na wszystkich panelach.
+  zakres_lat <- range(dane$rok)
+  if (diff(zakres_lat) == 0) zakres_lat <- zakres_lat + c(-0.5, 0.5)
+  lata_legendy <- sort(unique(c(min(dane$rok), max(dane$rok))))
+
+  # --- 3. Podział na zestawy paneli ------------------------
+  identyfikatory <- sort(unique(dane$id_wezla))
+  liczba_paneli <- kolumny * wiersze
+  zestawy <- split(
+    identyfikatory,
+    ceiling(seq_along(identyfikatory) / liczba_paneli)
+  )
+
+  # --- 4. Rysowanie linii sezonowych -----------------------
+  rysunki <- lapply(zestawy, function(ids) {
+    wybrane <- dplyr::filter(dane, id_wezla %in% ids)
+    p <- ggplot2::ggplot(
+      wybrane,
+      ggplot2::aes(
+        x = nr_miesiaca, y = mld_usd,
+        group = rok, colour = rok
+      )
+    )
+
+    if (wyroznij_najnowszy_rok) {
+      starsze <- dplyr::filter(wybrane, rok != najnowszy_rok)
+      najnowsze <- dplyr::filter(wybrane, rok == najnowszy_rok)
+
+      # Tło: lata wcześniejsze, o mniejszej intensywności.
+      if (nrow(starsze) > 0L) {
+        p <- p + ggplot2::geom_line(
+          data = starsze,
+          linewidth = grubosc_linii,
+          alpha = przezroczystosc_starszych
+        )
+      }
+      # Najnowszy rok: osobna, ostatnia warstwa.
+      if (nrow(najnowsze) > 0L) {
+        p <- p + ggplot2::geom_line(
+          data = najnowsze,
+          linewidth = grubosc_linii * mnoznik_grubosci,
+          alpha = 1
+        )
+      }
+    } else {
+      p <- p + ggplot2::geom_line(linewidth = grubosc_linii)
+    }
+
+    # --- 5. Formatowanie miesięcy, gradientu i paneli ------
+    p +
+      ggplot2::facet_wrap(
+        ggplot2::vars(panel), scales = skale, ncol = kolumny,
+        labeller = ggplot2::labeller(
+          panel = ggplot2::label_wrap_gen(
+            width = wyglad$wykres$zawijanie_etykiet
+          )
+        )
+      ) +
+      ggplot2::scale_x_continuous(
+        breaks = 1:12, labels = nazwy_miesiecy
+      ) +
+      ggplot2::scale_y_continuous(
+        labels = scales::label_number(decimal.mark = ",", big.mark = " ")
+      ) +
+      ggplot2::scale_colour_gradientn(
+        colours = kolory, limits = zakres_lat,
+        breaks = lata_legendy,
+        labels = scales::label_number(accuracy = 1, big.mark = "")
+      ) +
+      ggplot2::labs(x = NULL, y = "mld USD", colour = "Rok") +
+      motyw_szeregow +
+      ggplot2::theme(
+        text = ggplot2::element_text(
+          size = rozmiar_czcionki, colour = wyglad$kolory$tekst
+        ),
+        legend.position = "bottom"
+      )
+  })
+
+  # --- 6. Podpisy, źródła i numeracja ----------------------
+  renderuj_rysunki_pracy(
+    wykresy = rysunki, podpis = podpis, zrodlo = zrodlo,
+    szerokosc = szerokosc, wysokosc = wysokosc,
+    zatrzymaj_pozycje = zatrzymaj_pozycje
+  )
+}
+```
+
+```{r funkcja-wykres-acf, include=FALSE}
+
+# ============================================================
+# FUNKCJA WIZUALIZACYJNA — AUTOKORELACJA ACF
+# ============================================================
+#
+# Funkcja:
+# - rysuje współczynniki autokorelacji,
+# - wyróżnia opóźnienia sezonowe (12, 24, 36),
+# - pokazuje orientacyjne granice 95%,
+# - stosuje styl całego raportu,
+# - nie przelicza wartości ACF.
+#
+# Podział na panele określamy osobno, podczas
+# wywoływania funkcji.
+# ============================================================
+
+#' Wykres funkcji autokorelacji
+#'
+#' @param dane_acf Ramka zawierająca:
+#'   opoznienie, acf, roczne, granica, panel.
+#'
+#' @return Obiekt ggplot bez narzuconego podziału
+#'   na panele.
+#'
+#' @details
+#'   * Zwykłe opóźnienia są szaroniebieskie.
+#'   * Opóźnienia sezonowe są turkusowe.
+#'   * Linie przerywane odpowiadają granicom 95%.
+#'   * Wspólna oś Y obejmuje przedział [-1, 1].
+#'   * Funkcja współpracuje z facet_wrap().
+
+wykres_acf <- function(dane_acf) {
+
+  # --- 1. Maksymalne opóźnienie ---------------------------
+
+  lag_max <- max(dane_acf$opoznienie)
+
+  # --- 2. Granice 95% dla poszczególnych paneli -----------
+
+  granice <- dplyr::distinct(
+    dane_acf,
+    panel,
+    granica,
+    dplyr::across(
+      dplyr::any_of("panel_porownania")
+    )
+  )
+
+  # --- 3. Konstrukcja wykresu -----------------------------
+
+  ggplot2::ggplot(
+    dane_acf,
+    ggplot2::aes(
+      x = opoznienie,
+      y = acf
+    )
+  ) +
+
+    # Linia pozioma odpowiadająca ACF = 0.
+    ggplot2::geom_hline(
+      yintercept = 0,
+      colour = wyglad$kolory$granica,
+      linewidth = 0.3
+    ) +
+
+    # Górna granica orientacyjnego przedziału.
+    ggplot2::geom_hline(
+      data = granice,
+      ggplot2::aes(yintercept = granica),
+      colour = wyglad$kolory$granica,
+      linetype = "dashed",
+      linewidth = 0.35
+    ) +
+
+    # Dolna granica orientacyjnego przedziału.
+    ggplot2::geom_hline(
+      data = granice,
+      ggplot2::aes(yintercept = -granica),
+      colour = wyglad$kolory$granica,
+      linetype = "dashed",
+      linewidth = 0.35
+    ) +
+
+    # Współczynniki ACF.
+    # Kolor zależy od tego, czy opóźnienie
+    # jest wielokrotnością 12 miesięcy.
+    ggplot2::geom_segment(
+      ggplot2::aes(
+        xend = opoznienie,
+        y = 0,
+        yend = acf,
+        colour = roczne
+      ),
+      linewidth = wyglad$wykres$grubosc_linii,
+      na.rm = TRUE
+    ) +
+
+    # Informacja dla szeregu o stałych wartościach,
+    # dla którego ACF nie jest określona.
+    ggplot2::geom_text(
+      data = dplyr::filter(
+        dane_acf,
+        is.na(acf),
+        opoznienie == 1L
+      ),
+      x = lag_max / 2,
+      y = 0.32,
+      label = "ACF nieokreślona",
+      size = 3
+    ) +
+
+    # Kolory zgodne z paletą raportu.
+    ggplot2::scale_colour_manual(
+      values = c(
+        "FALSE" = wyglad$kolory$acf,
+        "TRUE" = wyglad$kolory$acf_roczne
+      ),
+      guide = "none"
+    ) +
+
+    # Opóźnienia w miesiącach.
+    ggplot2::scale_x_continuous(
+      breaks = seq(
+        0,
+        lag_max,
+        by = okres_sezonowy / 2L
+      ),
+      limits = c(0, lag_max)
+    ) +
+
+    # Jednolita skala autokorelacji.
+    ggplot2::scale_y_continuous(
+      limits = c(-1, 1),
+      breaks = seq(-1, 1, by = 0.5)
+    ) +
+
+    ggplot2::labs(
+      x = "Opóźnienie (miesiące)",
+      y = "ACF"
+    ) +
+
+    motyw_szeregow
+}
+
+```
+
+\newpage
+
+# Dane 
+
+## Charakterystyka danych
+
+`r opis_zrodla` Analiza obejmuje okres od `r miesiac(min(miesiace))`
+do `r miesiac(max(miesiace))`. Obserwacje są miesięczne, a kwoty
+wyrażamy w miliardach USD.
+
+```{r charakterystyka-dane, include=FALSE}
+# OBLICZENIE WSKAŹNIKÓW | przygotowujemy dwukolumnową ramkę
+# `tabela_charakterystyka` bez tworzenia obiektu LaTeX.
+
+tabela_charakterystyka <- tibble(
+    Wskaźnik = c(
+      "Miesiące",
+      "Wiersze w pliku źródłowym",
+      "Kody składowe",
+      "Kategorie bazowe",
+      "Obserwacje miesiąc × kategoria",
+      "Brakujące obserwacje składowe",
+      "Szeregi w hierarchii"
+    ),
+    Wartość = c(
+      n_miesiecy,
+      nrow(dane),
+      n_distinct(pozycje$kod),
+      n_kategorii,
+      nrow(skladniki),
+      nrow(brakujace_wiersze),
+      nrow(wezly)
+    )
+  )
+```
+
+```{r charakterystyka}
+# PREZENTACJA TABELI | wyświetlamy gotowe wskaźniki bez wyróżniania.
+# Funkcja `tabela_praca` kotwiczy tabelę przy tym miejscu w PDF.
+
+tabela_praca(
+  dane = tabela_charakterystyka,
+  podpis = "Charakterystyka zbioru danych",
+  miejsca_dz = 0,
+  wyroznienie = "brak",
+  zrodlo = "Opracowanie własne"
+)
+```
+
+Dane źródłowe obejmują 140 obserwacji miesięcznych, od marca 2015 r. do października 2026 r. Dziewięć kodów składowych zagregowano do siedmiu kategorii bazowych, uzyskując łącznie 980 obserwacji na najniższym poziomie hierarchii. Kontrola kompletności nie wykazała brakujących obserwacji dla analizowanych kodów w rozpatrywanym okresie.
+
+Na potrzeby prognozowania hierarchicznego kategorie bazowe przypisano do dwóch grup pośrednich, obejmujących odpowiednio trzy i cztery kategorie.
+Podział ten przyjęto według kryterium ilościowego, dążąc do uzyskania agregatów o zbliżonej skali wpływów, a nie na podstawie podobieństwa ekonomicznego poszczególnych kategorii.
+Suma obu grup wyznacza najwyższy poziom hierarchii, odpowiadający całkowitym dochodom federalnym. Ostatecznie otrzymano strukturę obejmującą 10 szeregów czasowych na trzech poziomach agregacji: ogółem, grup i kategorii bazowych.
+
+```{r sklad-grup-dane, include=FALSE}
+# PRZYGOTOWANIE TABELI | sortujemy grupy i kategorie,
+# nadając polskie nagłówki; bez renderowania.
+
+tabela_przypisanie_grup <- mapa_grup |>
+  arrange(grupa, kategoria) |>
+  select(Grupa = grupa, Kategoria = kategoria)
+```
+
+\newpage
+
+## Podział chronologiczny
+
+```{r podzial-dane, include=FALSE}
+
+# PODZIAŁ CHRONOLOGICZNY | odkładamy ostatnie `h_walidacji` miesięcy
+# na walidację, a resztę na trening — jednakowo dla wszystkich węzłów.
+# Tworzymy `trening`, `walidacja`, daty oraz ramkę okresów do tabeli.
+
+n_trening <- n_miesiecy - h_walidacji
+stopifnot(
+  "Po wydzieleniu walidacji trening musi obejmować co najmniej trzy cykle sezonowe." =
+    n_trening >= 3L * okres_sezonowy
+)
+
+daty_trening <- head(miesiace, n_trening)
+daty_walidacji <- tail(miesiace, h_walidacji)
+
+trening <- filter(dane_ts, data %in% daty_trening)
+walidacja <- filter(dane_ts, data %in% daty_walidacji)
+
+zakres <- function(x) paste(miesiac(min(x)), miesiac(max(x)), sep = " – ")
+tabela_podzial <- tibble(
+
+  )
+
+tabela_podział <- tibble(
+    Część = c("Trening", "Walidacja"),
+    Okres = c(zakres(daty_trening), zakres(daty_walidacji)),
+    Miesiące = c(n_trening, h_walidacji)
+  )
+
+
+
+```
+
+```{r podzial}
+# PREZENTACJA PODZIAŁU | zestawiamy okres treningu i walidacji.
+# Tabela jest zakotwiczona w PDF przez `tabela_raportu`.
+
+tabela_praca(
+  dane = tabela_podział,
+  podpis = "Podział na częśc treningową i walidacyjną",
+  miejsca_dz = 0,
+  wyroznienie = "brak",
+  zrodlo = "Opracowanie własne"
+)
+```
+
+Zbiór danych podzielono chronologicznie na część treningową obejmującą 128 miesięcy (marzec 2015 r. – październik 2025 r.) oraz część walidacyjną obejmującą ostatnie 12 miesięcy (listopad 2025 r. – październik 2026 r.). Zastosowanie podziału chronologicznego pozwala odtworzyć rzeczywiste warunki prognozowania, w których przewidywane są wartości przyszłe na podstawie wcześniejszych obserwacji.
+
+Horyzont walidacji równy 12 miesiącom odpowiada pełnemu cyklowi sezonowemu analizowanych szeregów. Umożliwia to ocenę dokładności prognoz w poszczególnych miesiącach roku, z uwzględnieniem potencjalnych wahań sezonowych. Wszystkie modele dopasowywane są wyłącznie do danych treningowych, natomiast obserwacje z okresu walidacyjnego wykorzystywane są do oceny jakości otrzymanych prognoz. Identyczny podział zastosowano dla wszystkich poziomów hierarchii, zapewniając porównywalność wyników pomiędzy poszczególnymi szeregami i metodami prognozowania.
+
+```{r ustawienia-paneli-dane, include=FALSE}
+# IDENTYFIKACJA PANELI | wzbogacamy węzły o etykiety oraz grupujemy je
+# w zestawy o liczbie paneli określonej w `wyglad`.
+# `z_panelami()` dodaje do szeregów nazwy węzłów i indeks typu Date.
+
+wezly <- wezly |>
+  mutate(
+    etykieta_panelu = if_else(poziom == "Kategorie",
+                             paste0(wezel, " (", as.character(grupa), ")"), wezel),
+    panel = factor(etykieta_panelu, levels = unique(etykieta_panelu))
+  )
+
+na_rysunek <- wyglad$wykres$kolumny * wyglad$wykres$wiersze
+zestawy_paneli <- split(wezly$id_wezla, ceiling(wezly$id_wezla / na_rysunek))
+wezly_omawiane <- wezly |>
+  filter(poziom == "Ogółem" |
+           (poziom == "Kategorie" & wezel %in% wyglad$kategorie_do_omowienia))
+
+
+z_panelami <- function(x) {
+  as_tibble(x) |>
+    inner_join(wezly, by = c("grupa", "kategoria")) |>
+    mutate(miesiac = as.Date(data))
+}
+pierwszy_miesiac_walidacji <- as.Date(min(daty_walidacji))
+```
+
+```{r ustawienia-paneli-styl, include=FALSE}
+# DEFINICJE STYLU | funkcje `panele_szeregow()` i `motyw_szeregow`
+# dostarczają spójnego formatu wszystkich wykresów.
+# `tlo_walidacji` i `granica_walidacji` oznaczają obszar testowy.
+# To przygotowanie warstw ggplot, nie renderowanie rysunku.
+
+panele_szeregow <- function(skale = "fixed") {
+  facet_wrap(vars(panel), scales = skale, ncol = wyglad$wykres$kolumny,
+             labeller = labeller(panel = label_wrap_gen(width = wyglad$wykres$zawijanie_etykiet)))
+}
+motyw_szeregow <- theme_minimal(base_size = wyglad$wykres$tekst) +
+  theme(
+    text = element_text(colour = wyglad$kolory$tekst),
+    axis.text = element_text(colour = wyglad$kolory$tekst),
+    panel.grid.major = element_line(colour = wyglad$kolory$siatka, linewidth = 0.25),
+    panel.grid.minor = element_blank(),
+    strip.background = element_rect(fill = wyglad$kolory$panel, colour = NA),
+    strip.text = element_text(face = "bold", colour = wyglad$kolory$tekst),
+    panel.spacing = grid::unit(0.85, "lines"),
+    legend.position = wyglad$wykres$pozycja_legendy
+  )
+
+
+tlo_walidacji <- annotate(
+  "rect", xmin = pierwszy_miesiac_walidacji, xmax = as.Date(Inf, origin = "1970-01-01"),
+  ymin = -Inf, ymax = Inf, fill = wyglad$kolory$walidacja
+)
+granica_walidacji <- geom_vline(
+  xintercept = pierwszy_miesiac_walidacji,
+  colour = wyglad$kolory$granica, linetype = "dashed", linewidth = 0.35
+)
+```
+
+\newpage
+
+## Udział kategorii w dochodach ogółem
+
+W celu scharakteryzowania struktury dochodów federalnych USA wyznaczono procentowe udziały poszczególnych kategorii w łącznych wpływach. Obliczenia przeprowadzono na podstawie skumulowanych wartości dochodów z pełnych lat kalendarzowych należących do okresu treningowego (2016–2024). Udział każdej kategorii określono jako stosunek sumy jej wpływów do sumy wpływów wszystkich siedmiu kategorii bazowych w tym samym okresie. Otrzymane wyniki przedstawiono na rysunku 1.
+
+```{r udzialy-kategorii-dane, include=FALSE}
+# UDZIAŁY KATEGORII | wybieramy pełne lata treningu, sumujemy
+# dochody w kategoriach i obliczamy ich udział w sumie.
+# Tworzymy ramkę tabeli i identyfikujemy kategorię największą.
+
+pelne_lata <- tibble(data = daty_trening, rok = as.integer(format(daty_trening, "%Y"))) |>
+  group_by(rok) |>
+  filter(n() == okres_sezonowy) |>
+  ungroup()
+
+if (nrow(pelne_lata) > 0L) {
+  udzialy <- skladniki |>
+    semi_join(pelne_lata, by = "data") |>
+    group_by(grupa, kategoria) |>
+    summarise(lacznie = sum(mld_usd), .groups = "drop") |>
+    arrange(desc(lacznie))
+  suma_wplywow <- sum(udzialy$lacznie)
+  if (suma_wplywow != 0) {
+    udzialy <- mutate(udzialy, udzial = lacznie / suma_wplywow)
+    tabela_udzialy_kategorii <- transmute(udzialy, Kategoria = kategoria, Grupa = grupa,
+                `Wpływy (mld USD)` = liczba(lacznie),
+                `Udział (%)` = liczba(100 * udzial))
+    podpis_udzialy_kategorii <- sprintf("Struktura wpływów w pełnych latach treningowych (%d-%d)",
+              min(pelne_lata$rok), max(pelne_lata$rok))
+    pierwsza <- slice_head(udzialy, n = 1L)
+  }
+}
+```
+
+```{r udzialy-kategorii-wykres, results='asis'}
+
+# ============================================================
+# STRUKTURA DOCHODÓW FEDERALNYCH USA
+# ============================================================
+
+# Wejście:
+# udzialy$kategoria — nazwy kategorii dochodów,
+# udzialy$lacznie   — skumulowane dochody w mld USD.
+#
+# Wykres przedstawia udziały procentowe kategorii
+# w całkowitych dochodach w pełnych latach treningowych.
+#
+# Zachowujemy stylistykę wariantu A:
+# - biały, pogrubiony tekst na dużych segmentach,
+# - procenty od 5%,
+# - legenda po prawej,
+# - pusty środek pierścienia,
+# - automatyczny podpis i źródło.
+
+if (nrow(pelne_lata) > 0L && suma_wplywow > 0) {
+
+  wykres_kolowy(
+    dane = udzialy,
+    podpis = "Struktura dochodów federalnych USA według kategorii",
+    zrodlo = "Opracowanie własne na podstawie danych U.S. Treasury.",
+    kategoria = "kategoria",
+    wartosc = "lacznie",
+    typ = "pierscieniowy",
+    kolory = paleta,
+    sortuj = TRUE,
+    procenty_legenda = FALSE,
+    procenty_wycinki = TRUE,
+    prog_etykiety = 0.05,
+    napis_srodka = NULL,
+    legenda = "right",
+    zawijanie_legendy = 28,
+    szerokosc = 7,
+    wysokosc = 4.8,
+    zatrzymaj_pozycje = TRUE
+  )
+
+}
+
+```
+
+Analiza struktury dochodów wskazuje na znaczną koncentrację wpływów w dwóch największych kategoriach. Największy udział mają podatki od osób fizycznych (49,7%), a następnie wpływy z tytułu ubezpieczeń społecznych i emerytur (34,7%). Kategorie te odpowiadają łącznie za 84,4% analizowanych dochodów federalnych USA.
+
+Trzecią pod względem wielkości kategorię stanowią podatki od przedsiębiorstw, których udział wynosi 8,5%. Pozostałe cztery kategorie mają znacznie mniejsze znaczenie w strukturze wpływów, odpowiadając łącznie za 7,1% dochodów. Najmniejszy udział odnotowano w przypadku podatków od spadków i darowizn (0,6%).
+
+Zaobserwowana dysproporcja wskazuje na istotne różnice skali pomiędzy szeregami czasowymi na najniższym poziomie hierarchii. Ma to znaczenie dla późniejszej oceny jakości prognoz, ponieważ miary błędów wyrażone w jednostkach bezwzględnych, takie jak MAE i RMSE, zależą od skali prognozowanych wartości. Z tego względu w analizie porównawczej zasadne jest uwzględnienie również miary MASE, umożliwiającej ocenę błędów względem prognoz metody odniesienia.
+
+## Hierarchia
+
+```{r hierarchia-dane, include=FALSE}
+# DANE DO SCHEMATU | na podstawie gotowego `mapa_grup` ustalamy
+# pozycje węzłów, udziały grup w treningu i kolory etykiet.
+# Nie nadpisujemy `wezly` używanego do prognozowania.
+
+# ============================================================
+# 1. PRZYGOTOWANIE WĘZŁÓW DO WIZUALIZACJI
+# ============================================================
+
+# Korzystamy z istniejącej mapa_grup.
+# Nie definiujemy kategorii ponownie.
+#
+# Obiekt wezly z modelowania pozostaje bez zmian.
+#
+# Współrzędne y określają jedynie położenie
+# kategorii na schemacie.
+
+stopifnot(
+  nrow(mapa_grup) == 7L,
+  sum(mapa_grup$grupa == "Grupa 1") == 3L,
+  sum(mapa_grup$grupa == "Grupa 2") == 4L
+)
+
+wezly_schemat <- mapa_grup |>
+  mutate(
+    y = c(8, 7, 6, 4, 3, 2, 1),
+    etykieta = stringr::str_wrap(kategoria, width = 26)
+  )
+
+# ============================================================
+# 2. OBLICZENIE UDZIAŁÓW GRUP
+# ============================================================
+
+# Używamy tego samego horyzontu walidacji,
+# który wykorzystujemy w modelowaniu.
+
+daty <- sort(unique(skladniki$data))
+
+if (length(daty) <= h_walidacji) {
+  stop("Za mało obserwacji do wyznaczenia treningu.")
+}
+
+koniec_treningu <- daty[
+  length(daty) - h_walidacji
+]
+
+# Obiekt skladniki zawiera już kolumnę grupa.
+# Nie wykonujemy ponownego inner_join().
+
+udzialy_grup <- skladniki |>
+  filter(data <= koniec_treningu) |>
+  group_by(grupa) |>
+  summarise(
+    suma_dochodow = sum(mld_usd),
+    .groups = "drop"
+  )
+
+suma_grup <- sum(udzialy_grup$suma_dochodow)
+
+if (!is.finite(suma_grup) || suma_grup == 0) {
+  stop("Nie można obliczyć udziałów grup.")
+}
+
+udzialy_grup <- udzialy_grup |>
+  mutate(
+    udzial = 100 * suma_dochodow / suma_grup,
+    etykieta_grupy = paste0(
+      grupa, "\n",
+      formatC(
+        udzial,
+        format = "f",
+        digits = 1,
+        decimal.mark = ","
+      ),
+      "%"
+    )
+  )
+
+# ============================================================
+# 3. POZYCJE GRUP NA SCHEMACIE
+# ============================================================
+
+grupy_schemat <- wezly_schemat |>
+  group_by(grupa) |>
+  summarise(
+    y_min = min(y),
+    y_max = max(y),
+    y = (y_min + y_max) / 2,
+    .groups = "drop"
+  ) |>
+  left_join(
+    udzialy_grup,
+    by = "grupa"
+  )
+
+# Pozycja głównego agregatu
+srodek <- mean(grupy_schemat$y)
+
+# ============================================================
+# 4. KOLORY KATEGORII
+# ============================================================
+
+# Wykorzystujemy istniejącą paletę projektu.
+# Każda kategoria otrzymuje jeden stały kolor.
+
+paleta_hierarchii <- setNames(
+  paleta[1:7],
+  wezly_schemat$kategoria
+)
+```
+
+```{r hierarchia, echo=FALSE, fig.width=8, fig.height=5, fig.align="center", fig.cap="Struktura hierarchiczna miesięcznych dochodów federalnych USA. Udziały wyznaczono na podstawie okresu treningowego. Źródło: opracowanie własne na podstawie danych U.S. Treasury."}
+# RENDEROWANIE SCHEMATU | rysujemy trzy poziomy bez nowych przeliczeń:
+# korzeń → dwie grupy → siedem kategorii. Pozycje pobieramy z
+# `wezly_schemat` i `grupy_schemat`; etykiety % z `udzialy_grup`.
+# Szare odcinki kodują relacje rodzic–dziecko, kolory rozróżniają kategorie.
+
+# ============================================================
+# 5. WIZUALIZACJA HIERARCHII
+# ============================================================
+
+ggplot() +
+
+  # ----------------------------------------------------------
+  # Połączenia: OGÓŁEM -> GRUPY
+  # ----------------------------------------------------------
+
+  annotate(
+    "segment",
+    x = 0.8, xend = 1.9,
+    y = srodek, yend = srodek,
+    colour = "grey65"
+  ) +
+
+  annotate(
+    "segment",
+    x = 1.9, xend = 1.9,
+    y = min(grupy_schemat$y),
+    yend = max(grupy_schemat$y),
+    colour = "grey65"
+  ) +
+
+  geom_segment(
+    data = grupy_schemat,
+    aes(
+      x = 1.9, xend = 3.8,
+      y = y, yend = y
+    ),
+    colour = "grey65"
+  ) +
+
+  # ----------------------------------------------------------
+  # Połączenia: GRUPY -> KATEGORIE
+  # ----------------------------------------------------------
+
+  geom_segment(
+    data = grupy_schemat,
+    aes(
+      x = 3.8, xend = 3.8,
+      y = y_min, yend = y_max
+    ),
+    colour = "grey65"
+  ) +
+
+  geom_segment(
+    data = wezly_schemat,
+    aes(
+      x = 3.8, xend = 4.3,
+      y = y, yend = y
+    ),
+    colour = "grey65"
+  ) +
+
+  # ----------------------------------------------------------
+  # Poziom 0: DOCHODY OGÓŁEM
+  # ----------------------------------------------------------
+
+  annotate(
+    "label",
+    x = 0.8, y = srodek,
+    label = "Dochody\nogółem",
+    fill = "#1B365D",
+    colour = "white",
+    fontface = "bold",
+    size = 4
+  ) +
+
+  # ----------------------------------------------------------
+  # Poziom 1: GRUPY I ICH UDZIAŁY
+  # ----------------------------------------------------------
+
+  geom_label(
+    data = grupy_schemat,
+    aes(
+      x = 2.8,
+      y = y,
+      label = etykieta_grupy
+    ),
+    fill = "#EEF2F6",
+    colour = "#1B365D",
+    fontface = "bold",
+    size = 3.8,
+    label.padding = grid::unit(0.25, "lines")
+  ) +
+
+  # ----------------------------------------------------------
+  # Poziom 2: KATEGORIE BAZOWE
+  # ----------------------------------------------------------
+
+  geom_label(
+    data = wezly_schemat,
+    aes(
+      x = 4.3,
+      y = y,
+      label = etykieta,
+      colour = kategoria
+    ),
+    hjust = 0,
+    fill = "white",
+    fontface = "bold",
+    size = 3.8,
+    show.legend = FALSE
+  ) +
+
+  # ----------------------------------------------------------
+  # FORMATOWANIE
+  # ----------------------------------------------------------
+
+  scale_colour_manual(
+    values = paleta_hierarchii
+  ) +
+
+  coord_cartesian(
+    xlim = c(0, 7.5),
+    ylim = c(0.5, 8.5)
+  ) +
+
+  theme_void() +
+
+  theme(
+    plot.margin = margin(15, 15, 15, 15)
+  )
+```
+
+Grupa 1 odpowiada za 49,7% całkowitych wpływów, a Grupa 2 za pozostałe 50,3% w okresie treningowym.
+
+```{r zgodnosc-sumy-dane, include=FALSE}
+# PRZELICZENIE | wyznaczamy maksymalną bezwzględną różnicę
+# między sumą kodów a opublikowaną sumą miesięczną.
+
+if (nrow(kontrola_sumy) > 0L) {
+  roznica <- max(abs(kontrola_sumy$opublikowana - kontrola_sumy$suma_kodow))
+}
+```
+
+```{r zgodnosc-sumy, results="asis"}
+# WYNIK KONTROLI | wypisujemy jedno zdanie do dokumentu.
+# `results="asis" pozwala interpretować je jako tekst Markdown.
+
+if (nrow(kontrola_sumy) > 0L) {
+  cat(sprintf(
+    "Opublikowaną sumę wykorzystujemy do kontroli danych. Dla %d porównanych miesięcy największa różnica bezwzględna wynosi %s USD.\n",
+    nrow(kontrola_sumy), liczba(roznica, 4)
+  ))
+}
+```
+
+\newpage
+
+
+# Przebiegi historyczne i sezonowość
+
+## Przebiegi miesięczne
+
+Zacienienie wskazuje okres walidacji. Każdy panel ma własną skalę
+pionową, dzięki czemu widać zmiany również w mniejszych kategoriach.
+
+```{r historia-dane, include=FALSE}
+# DANE HISTORYCZNE | dołączamy do `dane_ts` nazwy węzłów
+# i konwertujemy indeks miesięczny na daty dla osi wykresów.
+
+historia <- z_panelami(dane_ts)
+```
+
+
+### Dochody ogółem
+
+Na najwyższym poziomie hierarchii znajduje się szereg dochodów ogółem,
+stanowiący sumę wszystkich siedmiu kategorii bazowych.
+Analiza jego przebiegu pozwala ocenić długookresowe zmiany łącznych
+wpływów, występowanie wahań sezonowych oraz obserwacji odstających.
+
+```{r historia-ogolem, results='asis'}
+id_ogolem <- wezly |>
+  dplyr::filter(poziom == "Ogółem") |>
+  dplyr::pull(id_wezla)
+
+wykres_szeregow(
+  dane = historia,
+  id_wezlow = id_ogolem,
+  podpis = "Miesięczne dochody federalne USA ogółem",
+  data_walidacji = pierwszy_miesiac_walidacji,
+  kolumny = 1,
+  wiersze = 1,
+  skale = "fixed",
+  szerokosc = 7,
+  wysokosc = 3.3
+)
+```
+
+\newpage
+
+### Grupy pośrednie
+
+Na drugim poziomie hierarchii znajdują się dwa agregaty pośrednie.
+Ich zestawienie umożliwia porównanie skali, zmienności i przebiegu
+wpływów w obu grupach. Zastosowano wspólną skalę pionową,
+aby umożliwić bezpośrednie porównanie wartości.
+
+```{r historia-grupy, results='asis'}
+id_grupy <- wezly |>
+  dplyr::filter(poziom == "Grupy") |>
+  dplyr::pull(id_wezla)
+
+wykres_szeregow(
+  dane = historia,
+  id_wezlow = id_grupy,
+  podpis = "Miesięczne wpływy w dwóch grupach hierarchii",
+  data_walidacji = pierwszy_miesiac_walidacji,
+  kolumny = 2,
+  wiersze = 1,
+  skale = "fixed",
+  szerokosc = 7,
+  wysokosc = 3.5
+)
+```
+
+\newpage
+
+### Kategorie bazowe — Grupa 1
+
+Grupa 1 obejmuje podatki od osób fizycznych, akcyzę oraz podatki
+od spadków i darowizn. Ze względu na znaczne różnice skali
+poszczególnych kategorii zastosowano niezależne skale pionowe.
+
+```{r historia-kategorie-grupa1, results='asis'}
+id_grupa1 <- wezly |>
+  dplyr::filter(
+    poziom == "Kategorie",
+    as.character(grupa) == "Grupa 1"
+  ) |>
+  dplyr::pull(id_wezla)
+
+wykres_szeregow(
+  dane = historia,
+  id_wezlow = id_grupa1,
+  podpis = "Miesięczne wpływy kategorii bazowych Grupy 1",
+  data_walidacji = pierwszy_miesiac_walidacji,
+  kolumny = 2,
+  wiersze = 2,
+  skale = "free_y",
+  szerokosc = 7,
+  wysokosc = 4.8
+)
+```
+
+\newpage
+
+### Kategorie bazowe — Grupa 2
+
+Grupa 2 obejmuje wpływy z ubezpieczeń społecznych i emerytur,
+podatki od przedsiębiorstw, cła oraz pozostałe dochody.
+Niezależne skale pionowe pozwalają przedstawić zmienność
+każdego szeregu pomimo różnic w poziomie wpływów.
+
+```{r historia-kategorie-grupa2, results='asis'}
+id_grupa2 <- wezly |>
+  dplyr::filter(
+    poziom == "Kategorie",
+    as.character(grupa) == "Grupa 2"
+  ) |>
+  dplyr::pull(id_wezla)
+
+wykres_szeregow(
+  dane = historia,
+  id_wezlow = id_grupa2,
+  podpis = "Miesięczne wpływy kategorii bazowych Grupy 2",
+  data_walidacji = pierwszy_miesiac_walidacji,
+  kolumny = 2,
+  wiersze = 2,
+  skale = "free_y",
+  szerokosc = 7,
+  wysokosc = 4.8
+)
+```
+
+
+## Wykresy sezonowe
+
+Każda linia przedstawia jeden pełny rok treningowy. Ciemniejsze
+linie odpowiadają późniejszym latom. Zestawienie tych samych miesięcy
+pokazuje, czy moment szczytu powtarza się mimo różnic w poziomie
+wpływów między latami.
+
+```{r sezonowosc-dane, include=FALSE}
+# DANE SEZONOWE | wybieramy pełne lata treningowe,
+# identyfikujemy miesiąc kalendarzowy i definiujemy etykiety miesięcy.
+
+sezony <- trening |>
+  z_panelami() |>
+  inner_join(pelne_lata, by = "data") |>
+  mutate(nr_miesiaca = as.integer(format(miesiac, "%m")))
+
+nazwy_miesiecy <- c("sty", "lut", "mar", "kwi", "maj", "cze",
+                   "lip", "sie", "wrz", "paź", "lis", "gru")
+```
+
+
+
+
+
+
+### Dochody ogółem
+
+Na poziomie ogółem analizujemy przebieg sezonowy łącznych miesięcznych wpływów.
+
+```{r sezonowosc-ogolem, results='asis'}
+wykres_sezonowosci(
+  dane = sezony,
+  id_wezlow = wezly$id_wezla[wezly$poziom == "Ogółem"],
+  podpis = "Sezonowość miesięcznych dochodów federalnych USA ogółem",
+  kolumny = 1,
+  wiersze = 1,
+  skale = "fixed",
+  kolory = c("#C5D1DD", "#355A85"),
+  wyroznij_najnowszy_rok = TRUE,
+  szerokosc = 7,
+  wysokosc = 3.4
+)
+```
+
+### Grupy pośrednie
+
+Porównujemy sezonowość dwóch grup przy wspólnej skali pionowej.
+
+```{r sezonowosc-grupy, results='asis'}
+wykres_sezonowosci(
+  dane = sezony,
+  id_wezlow = wezly$id_wezla[wezly$poziom == "Grupy"],
+  podpis = "Sezonowość miesięcznych wpływów w grupach hierarchii",
+  kolumny = 2,
+  wiersze = 1,
+  skale = "fixed",
+  kolory = c("#C5D1DD", "#355A85"),
+  wyroznij_najnowszy_rok = TRUE,
+  szerokosc = 7,
+  wysokosc = 3.6
+)
+```
+
+### Kategorie bazowe — Grupa 1
+
+```{r sezonowosc-kategorie-grupa1, results='asis'}
+wykres_sezonowosci(
+  dane = sezony,
+  id_wezlow = wezly$id_wezla[
+    wezly$poziom == "Kategorie" & as.character(wezly$grupa) == "Grupa 1"
+  ],
+  podpis = "Sezonowość kategorii bazowych Grupy 1",
+  kolumny = 2,
+  wiersze = 2,
+  skale = "free_y",
+  kolory = c("#C5D1DD", "#355A85"),
+  wyroznij_najnowszy_rok = TRUE,
+  szerokosc = 7,
+  wysokosc = 4.8
+)
+```
+
+### Kategorie bazowe — Grupa 2
+
+```{r sezonowosc-kategorie-grupa2, results='asis'}
+wykres_sezonowosci(
+  dane = sezony,
+  id_wezlow = wezly$id_wezla[
+    wezly$poziom == "Kategorie" & as.character(wezly$grupa) == "Grupa 2"
+  ],
+  podpis = "Sezonowość kategorii bazowych Grupy 2",
+  kolumny = 2,
+  wiersze = 2,
+  skale = "free_y",
+  kolory = c("#C5D1DD", "#355A85"),
+  wyroznij_najnowszy_rok = TRUE,
+  szerokosc = 7,
+  wysokosc = 4.8
+)
+```
+
+
+```{r wnioski-sezonowe-dane, include=FALSE}
+# WNIOSKI SEZONOWE | wyznaczamy dla każdego węzła miesiąc
+# powtarzającego się maksimum, jeżeli jest jednoznaczny.
+
+szczyty_roku <- sezony |>
+  group_by(panel, id_wezla, rok) |>
+  filter(mld_usd == max(mld_usd)) |>
+  filter(n() == 1L) |>
+  ungroup() |>
+  count(panel, id_wezla, nr_miesiaca) |>
+  group_by(panel, id_wezla) |>
+  filter(n == max(n), n > 1L) |>
+  filter(n() == 1L) |>
+  ungroup() |>
+  inner_join(select(wezly_omawiane, id_wezla, wezel), by = "id_wezla")
+pelne_nazwy_miesiecy <- c("styczniu", "lutym", "marcu", "kwietniu", "maju", "czerwcu",
+                          "lipcu", "sierpniu", "wrześniu", "październiku", "listopadzie", "grudniu")
+```
+
+```{r wnioski-sezonowe, results="asis"}
+# INTERPRETACJA SEZONOWOŚCI | zamieniamy gotowe wyniki w zdania
+# z liczbą lat i nazwą miesiąca; wyniki pojawiają się przy wykresach.
+
+for (i in seq_len(nrow(szczyty_roku))) {
+  w <- szczyty_roku[i, ]
+  cat(sprintf(
+    "W szeregu „%s” roczny szczyt najczęściej wypadał w %s (%d z %d pełnych lat treningowych).\n\n",
+    w$wezel, pelne_nazwy_miesiecy[w$nr_miesiaca], w$n, n_distinct(pelne_lata$rok)
+  ))
+}
+```
+
+# Autokorelacja szeregów treningowych
+
+Funkcja autokorelacji (ACF) pokazuje zależność między obserwacjami
+oddalonymi o określoną liczbę miesięcy. Wysokie dodatnie wartości
+dla małych opóźnień, które stopniowo maleją, mogą wskazywać na trend
+lub inną trwałą zależność w czasie. Lokalne maksima przy 12, 24
+i kolejnych wielokrotnościach 12 miesięcy sugerują sezonowość roczną.
+Oba wzorce mogą występować jednocześnie.
+[Hyndman i Athanasopoulos, sekcja o autokorelacji](https://otexts.com/fpp3/graphics.html#autocorrelation).
+
+```{r dane-acf, include=FALSE}
+# OBLICZANIE ACF | dla każdej serii wyznaczamy korelacje
+# dla opóźnień od 1 do ustalonego maksimum, zaznaczamy wielokrotności
+# 12 miesięcy i orientacyjną granicę 95%; wynik `acf_trening`.
+
+oblicz_acf <- function(y) {
+  lag_max <- min(wyglad$cykle_acf * okres_sezonowy, length(y) - 1L)
+  acf_y <- if (all(y == y[1L])) {
+    rep(NA_real_, lag_max)
+  } else {
+    as.numeric(stats::acf(y, lag.max = lag_max, plot = FALSE)$acf)[-1L]
+  }
+  tibble(
+    opoznienie = seq_len(lag_max),
+    acf = acf_y,
+    roczne = opoznienie %% okres_sezonowy == 0L,
+    granica = qnorm(0.975) / sqrt(length(y))
+  )
+}
+
+acf_trening <- z_panelami(trening) |>
+  arrange(data) |>
+  group_by(id_wezla) |>
+  group_modify(~ oblicz_acf(.x$mld_usd)) |>
+  ungroup() |>
+  left_join(wezly, by = "id_wezla")
+```
+
+
+Kolorem wyróżniamy wielokrotności roku. Przerywane linie poziome
+oznaczają przybliżone granice 95% dla pojedynczego opóźnienia przy
+założeniu białego szumu. Kształt całej funkcji pomaga w interpretacji,
+ponieważ pojedyncze przekroczenie może wystąpić przypadkowo.
+
+```{r acf-ogolem, results='asis'}
+# ACF najwyższego poziomu hierarchii.
+# Jeden wykres pokazuje zależności dla 1–36 miesięcy.
+
+p_acf_ogolem <- acf_trening |>
+  dplyr::filter(poziom == "Ogółem") |>
+  wykres_acf() +
+  ggplot2::facet_wrap(
+    ggplot2::vars(panel),
+    ncol = 1
+  )
+
+renderuj_rysunki_pracy(
+  wykresy = list(p_acf_ogolem),
+  podpis = "Autokorelacja miesięcznych dochodów federalnych USA ogółem",
+  zrodlo = "Opracowanie własne na podstawie danych U.S. Treasury.",
+  szerokosc = 7,
+  wysokosc = 3.2
+)
+```
+
+
+```{r acf-grupy, results='asis'}
+# Porównanie ACF dwóch agregatów pośrednich.
+# Wspólne skale osi umożliwiają porównanie korelacji.
+
+p_acf_grupy <- acf_trening |>
+  dplyr::filter(poziom == "Grupy") |>
+  wykres_acf() +
+  ggplot2::facet_wrap(
+    ggplot2::vars(panel),
+    ncol = 2
+  )
+
+renderuj_rysunki_pracy(
+  wykresy = list(p_acf_grupy),
+  podpis = "Autokorelacja miesięcznych wpływów w dwóch grupach hierarchii",
+  zrodlo = "Opracowanie własne na podstawie danych U.S. Treasury.",
+  szerokosc = 7,
+  wysokosc = 3.5
+)
+```
+
+
+```{r acf-kategorie-grupa1, results='asis'}
+# ACF trzech kategorii należących do Grupy 1:
+# - Podatki od osób fizycznych
+# - Akcyza
+# - Podatki od spadków i darowizn
+
+p_acf_grupa1 <- acf_trening |>
+  dplyr::filter(
+    poziom == "Kategorie",
+    as.character(grupa) == "Grupa 1"
+  ) |>
+  wykres_acf() +
+  ggplot2::facet_wrap(
+    ggplot2::vars(panel),
+    ncol = 2,
+    labeller = ggplot2::labeller(
+      panel = ggplot2::label_wrap_gen(width = 26)
+    )
+  )
+
+renderuj_rysunki_pracy(
+  wykresy = list(p_acf_grupa1),
+  podpis = "Autokorelacja kategorii bazowych Grupy 1",
+  zrodlo = "Opracowanie własne na podstawie danych U.S. Treasury.",
+  szerokosc = 7,
+  wysokosc = 4.5
+)
+```
+
+
+```{r acf-kategorie-grupa2, results='asis'}
+# ACF czterech kategorii należących do Grupy 2:
+# - Ubezpieczenia i emerytury
+# - Podatki od przedsiębiorstw
+# - Cła
+# - Pozostałe dochody
+
+p_acf_grupa2 <- acf_trening |>
+  dplyr::filter(
+    poziom == "Kategorie",
+    as.character(grupa) == "Grupa 2"
+  ) |>
+  wykres_acf() +
+  ggplot2::facet_wrap(
+    ggplot2::vars(panel),
+    ncol = 2,
+    labeller = ggplot2::labeller(
+      panel = ggplot2::label_wrap_gen(width = 26)
+    )
+  )
+
+renderuj_rysunki_pracy(
+  wykresy = list(p_acf_grupa2),
+  podpis = "Autokorelacja kategorii bazowych Grupy 2",
+  zrodlo = "Opracowanie własne na podstawie danych U.S. Treasury.",
+  szerokosc = 7,
+  wysokosc = 4.5
+)
+```
+
+```{r wnioski-acf-dane, include=FALSE}
+# WNIOSKI Z ACF | zliczamy powtarzające się roczne maksima
+# i wyznaczamy szereg z największą średnią krótką autokorelacją.
+
+wzorce_acf <- acf_trening |>
+  group_by(id_wezla, wezel) |>
+  arrange(opoznienie, .by_group = TRUE) |>
+  summarise(
+    szczyty_roczne = sum(
+      roczne & acf > granica & acf > lag(acf, default = -Inf) & acf > lead(acf, default = -Inf),
+      na.rm = TRUE
+    ),
+    srednia_acf_krotka = mean(acf[opoznienie <= 3L]),
+    .groups = "drop"
+  )
+sezonowe <- filter(wzorce_acf, szczyty_roczne >= 2L)
+najwieksza_acf <- wzorce_acf |>
+  filter(is.finite(srednia_acf_krotka)) |>
+  slice_max(srednia_acf_krotka, n = 1L, with_ties = FALSE)
+```
+
+```{r wnioski-acf, results="asis"}
+# PREZENTACJA WNIOSKÓW ACF | gotowe wyniki opisujemy po polsku,
+# bez powtarzania analizy w chunku drukującym.
+
+if (nrow(sezonowe) > 0L) {
+  cat(sprintf(
+    "Co najmniej dwa roczne maksima powyżej orientacyjnej granicy widać w szeregach %s.\n\n",
+    paste0("„", sezonowe$wezel, "”", collapse = ", ")
+  ))
+} else {
+  cat("W pokazanym zakresie żaden szereg nie ma dwóch dodatnich lokalnych maksimów powyżej orientacyjnej granicy przy opóźnieniach rocznych.\n\n")
+}
+
+if (nrow(najwieksza_acf) > 0L) {
+  cat(sprintf(
+    "Najwyższą średnią ACF dla opóźnień od 1 do 3 miesięcy ma szereg „%s” (%s). Ewentualny trend warto rozpatrywać razem z przebiegiem szeregu w czasie.\n",
+    najwieksza_acf$wezel, liczba(najwieksza_acf$srednia_acf_krotka, 2L)
+  ))
+}
+```
+
+## Poziomy a zmiany miesięczne
+
+Pierwsza różnica to wpływy w danym miesiącu pomniejszone o wpływy
+z poprzedniego miesiąca. Dla dochodów ogółem i wybranych kategorii
+porównujemy ACF poziomów z ACF tych zmian. Jeśli po różnicowaniu
+krótkookresowa autokorelacja słabnie, zależność widoczna dla poziomów
+w mniejszym stopniu przenosi się na miesięczne zmiany.
+
+```{r acf-roznic-dane, include=FALSE}
+# DANE PORÓWNAWCZE | liczymy ACF pierwszych różnic
+# i łączymy je z ACF poziomów dla wybranych węzłów.
+
+acf_roznice <- z_panelami(trening) |>
+  filter(id_wezla %in% wezly_omawiane$id_wezla) |>
+  arrange(data) |>
+  group_by(id_wezla) |>
+  group_modify(~ oblicz_acf(diff(.x$mld_usd))) |>
+  ungroup() |>
+  left_join(wezly, by = "id_wezla") |>
+  mutate(seria = "Pierwsza różnica")
+
+acf_porownanie <- bind_rows(
+  acf_trening |> filter(id_wezla %in% wezly_omawiane$id_wezla) |> mutate(seria = "Poziom"),
+  acf_roznice
+) |>
+  arrange(id_wezla, match(seria, c("Poziom", "Pierwsza różnica"))) |>
+  mutate(panel_porownania = paste(wezel, seria, sep = " | "),
+         panel_porownania = factor(panel_porownania, levels = unique(panel_porownania)))
+```
+
+```{r acf-roznic, fig.height=wyglad$wysokosc_porownania_acf, fig.cap="Porównanie autokorelacji poziomów i pierwszych różnic"}
+# WYKRES ACF POZIOMÓW I RÓŻNIC | wspólny styl i dwa panele
+# na każdy szereg — bez przeliczania wejściowych danych.
+
+wykres_acf(acf_porownanie) +
+  facet_wrap(vars(panel_porownania), ncol = 2L,
+             labeller = labeller(panel_porownania = label_wrap_gen(width = wyglad$wykres$zawijanie_etykiet)))
+```
+
+```{r komentarz-roznic-dane, include=FALSE}
+# WNIOSKI Z RÓŻNICOWANIA | wyciągamy ACF przy opóźnieniu 1
+# dla poziomów i pierwszych różnic i łączymy te wartości w jednym wierszu.
+
+acf_najkrotsza <- acf_porownanie |>
+  filter(opoznienie == 1L, is.finite(acf)) |>
+  select(id_wezla, wezel, seria, acf) |>
+  tidyr::pivot_wider(names_from = seria, values_from = acf)
+```
+
+```{r komentarz-roznic, results="asis"}
+# INTERPRETACJA | opisujemy pary ACF i wskazujemy,
+# czy bezwzględna siła autokorelacji wzrosła czy zmalała.
+
+if (all(c("Poziom", "Pierwsza różnica") %in% names(acf_najkrotsza))) {
+  for (i in seq_len(nrow(acf_najkrotsza))) {
+    w <- acf_najkrotsza[i, ]
+    if (all(is.finite(c(w$Poziom, w$`Pierwsza różnica`)))) {
+      kierunek <- if (abs(w$`Pierwsza różnica`) < abs(w$Poziom)) {
+        " Po różnicowaniu siła zależności przy tym opóźnieniu maleje."
+      } else if (abs(w$`Pierwsza różnica`) > abs(w$Poziom)) {
+        " Po różnicowaniu siła zależności przy tym opóźnieniu rośnie."
+      } else {
+        ""
+      }
+      cat(sprintf(
+        "Dla szeregu „%s” ACF przy opóźnieniu jednego miesiąca wynosi %s dla poziomów i %s dla pierwszych różnic.%s\n\n",
+        w$wezel, liczba(w$Poziom, 2L), liczba(w$`Pierwsza różnica`, 2L), kierunek
+      ))
+    }
+  }
+}
+```
+
+# Analiza zmienności i transformacja Boxa-Coxa
+
+## Ocena zasadności transformacji
+
+Transformacja Boxa-Coxa jest rozważana, gdy amplituda wahań szeregu czasowego
+zależy od jego poziomu. W szczególności może ona ograniczać wzrost zmienności
+bezwzględnej wraz z wielkością wpływów. Obecność trendu lub sezonowości sama
+w sobie nie stanowi wystarczającego uzasadnienia zastosowania transformacji.
+
+Dla każdego z dziesięciu węzłów hierarchii analizujemy dane **wyłącznie ze
+zbioru treningowego**. Dzielimy je na kolejne pełne bloki po 12 miesięcy,
+kończące się wraz z ostatnią obserwacją treningową. Dla każdego bloku
+wyznaczamy średnią i odchylenie standardowe. Pozwala to sprawdzić, czy
+wysokim średnim wpływom towarzyszą wyższe odchylenia standardowe. Ta analiza
+ma charakter diagnostyczny; nie jest formalnym testem stałości wariancji.
+
+Parametr transformacji \(\lambda\) szacujemy metodą **Guerrero (1993)**.
+Metoda bada relację średniego poziomu i zmienności w podokresach
+sezonowych i wybiera \(\lambda\) minimalizujące współczynnik zmienności
+przeskalowanych odchyleń standardowych. Przyjmujemy \(m=12\) miesięcy
+i przedział poszukiwań \([-0{,}9;\,2]\). Funkcja `feasts::guerrero()`
+wykorzystuje całą dostępną próbę treningową, natomiast poniższe miary
+porównawcze obliczamy osobno na pełnych blokach 12-miesięcznych.
+
+Aby móc uwzględnić również obserwacje niedodatnie i ograniczyć wpływ
+wartości bliskich zeru, przyjmujemy w wariancie diagnostycznym **minimalny
+poziom po przesunięciu równy 0,5 mld USD**. Dla węzła \(i\) wyznaczamy
+wyłącznie na danych treningowych stałą
+\[
+c_i = \max\left(0;\,0{,}5 - \min_{t\in T_{\mathrm{train}}} y_{i,t}\right),
+\qquad z_{i,t}=y_{i,t}+c_i.
+\]
+Jeśli minimum szeregu wynosi co najmniej 0,5 mld USD, przesunięcie
+jest równe zero. Osobno dla każdego węzła szacujemy parametr Guerrero
+**ponownie, już dla wartości \(z_{i,t}\)**. W kolejnych wykresach
+oddzielamy skalę oryginalną (mld USD), przesuniętą (mld USD)
+i przekształconą (bezwymiarową).
+
+Próg 0,5 mld USD jest **założeniem eksperymentalnym**, a nie wartością
+wynikającą z metody Guerrero. Ostateczna ocena jego przydatności wymaga
+porównania z wariantem bez przesunięcia i z błędami prognoz na skali
+oryginalnej. Prognozy bazowe w dalszej części raportu pozostają bez zmian.
+
+```{r boxcox-parametry-dane, include=FALSE}
+# PARAMETRY | przesunięcie dobieramy osobno dla każdego szeregu
+# tylko na zbiorze treningowym. Nie zmieniamy oryginalnych danych.
+
+if (!requireNamespace("feasts", quietly = TRUE)) {
+  stop("Brakuje pakietu 'feasts'. Zainstaluj go: install.packages('feasts').")
+}
+
+minimum_boxcox <- 0.5  # mld USD; próg diagnostyczny, do porównań
+
+parametry_boxcox <- z_panelami(trening) |>
+  group_by(id_wezla, wezel) |>
+  summarise(
+    minimum = min(mld_usd),
+    niedodatnie = sum(mld_usd <= 0),
+    liczba_obserwacji = n(),
+    odchylenie_szeregu = sd(mld_usd),
+    .groups = "drop"
+  ) |>
+  mutate(
+    przesuniecie = pmax(0, minimum_boxcox - minimum),
+    minimum_po = minimum + przesuniecie
+  )
+
+# Dane do estymacji parametru: zawsze dodatnie po przesunięciu.
+przesuniete_boxcox <- z_panelami(trening) |>
+  arrange(id_wezla, data) |>
+  left_join(
+    select(parametry_boxcox, id_wezla, przesuniecie),
+    by = "id_wezla"
+  ) |>
+  mutate(wartosc_przesunieta = mld_usd + przesuniecie)
+
+stopifnot(
+  "Po przesunięciu wszystkie obserwacje muszą być dodatnie." =
+    all(is.finite(przesuniete_boxcox$wartosc_przesunieta) &
+          przesuniete_boxcox$wartosc_przesunieta > 0),
+  "Minimum nie może być poniżej ustalonego progu." =
+    all(parametry_boxcox$minimum_po >= minimum_boxcox - 1e-9)
+)
+
+lambda_boxcox <- przesuniete_boxcox |>
+  group_by(id_wezla) |>
+  summarise(
+    lambda = if (
+      n() >= 2L * okres_sezonowy &&
+      is.finite(sd(wartosc_przesunieta)) &&
+      sd(wartosc_przesunieta) > 0
+    ) {
+      unname(feasts::guerrero(
+        wartosc_przesunieta,
+        .period = okres_sezonowy,
+        lower = -0.9,
+        upper = 2
+      ))
+    } else {
+      NA_real_
+    },
+    .groups = "drop"
+  )
+
+parametry_boxcox <- parametry_boxcox |>
+  left_join(lambda_boxcox, by = "id_wezla") |>
+  mutate(
+    status = case_when(
+      liczba_obserwacji < 2L * okres_sezonowy ~ "Za mało obserwacji",
+      !is.finite(odchylenie_szeregu) |
+        odchylenie_szeregu <= 0 ~ "Brak zmienności",
+      !is.finite(lambda) ~ "Nie wyznaczono lambda",
+      przesuniecie > 0 ~ "Transformacja z przesunięciem",
+      TRUE ~ "Transformacja bez przesunięcia"
+    )
+  ) |>
+  arrange(id_wezla)
+```
+
+```{r boxcox-bloki-dane, include=FALSE}
+# Bloki diagnostyczne: pełne odcinki po 12 miesięcy
+# liczone wstecz od końca treningu. Początkowy niepełny blok pomijamy.
+# Mogą różnić się od zestawu podokresów użytych wewnątrz feasts::guerrero().
+bloki_boxcox <- z_panelami(trening) |>
+  arrange(id_wezla, data) |>
+  group_by(id_wezla) |>
+  mutate(
+    pozycja = row_number(),
+    pomin_poczatek = n() %% okres_sezonowy
+  ) |>
+  filter(pozycja > pomin_poczatek) |>
+  mutate(blok = (row_number() - 1L) %/% okres_sezonowy + 1L) |>
+  ungroup() |>
+  select(-pozycja, -pomin_poczatek)
+
+stopifnot(
+  "Każdy blok diagnostyczny musi mieć 12 miesięcy." =
+    all((bloki_boxcox |>
+           count(id_wezla, blok))$n == okres_sezonowy)
+)
+```
+
+### Kontrola przesunięcia i obserwacji niedodatnich
+
+Poniższa tabela prezentuje wartości minimalne w skali pierwotnej,
+liczbę obserwacji niedodatnich, dodaną stałą oraz minimum po przesunięciu.
+Dzięki temu można sprawdzić, dla których szeregów próg 0,5 mld USD
+zmienia dane wejściowe do transformacji. Obserwacje niedodatnie pozostają
+widoczne w zestawieniu kontrolnym, choć po przesunięciu nie blokują już
+oszacowania parametru Guerrero.
+
+```{r boxcox-diagnoza-na-dane, include=FALSE}
+tabela_statusu_boxcox <- parametry_boxcox |>
+  transmute(
+    Szereg = wezel,
+    `Min. przed` = minimum,
+    `Niedodatnie` = niedodatnie,
+    `Stała c` = przesuniecie,
+    `Min. po` = minimum_po,
+    `Lambda` = lambda
+  )
+
+obserwacje_niedodatnie_boxcox <- z_panelami(trening) |>
+  filter(mld_usd <= 0) |>
+  arrange(id_wezla, data) |>
+  transmute(
+    Szereg = wezel,
+    `Miesiąc` = format(as.Date(data), "%Y-%m"),
+    `Wpływy (mld USD)` = mld_usd
+  )
+```
+
+```{r boxcox-tabela-statusu}
+tabela_praca(
+  dane = tabela_statusu_boxcox,
+  podpis = "Kontrola przesunięć przed transformacją Boxa-Coxa (mld USD)",
+  miejsca_dz = c(0, 2, 0, 2, 2, 2),
+  wyroznienie = "brak",
+  rozmiar_czcionki = 8.5,
+  zrodlo = "Opracowanie własne na podstawie danych treningowych."
+)
+```
+
+```{r boxcox-tabela-niedodatnich, results='asis'}
+# Maksymalnie 15 pierwszych obserwacji niedodatnich w raporcie.
+if (nrow(obserwacje_niedodatnie_boxcox) > 0L) {
+  print(tabela_praca(
+    dane = head(obserwacje_niedodatnie_boxcox, 15L),
+    podpis = "Miesiące z niedodatnimi wpływami przed przesunięciem",
+    miejsca_dz = c(0, 0, 3),
+    wyroznienie = "brak",
+    rozmiar_czcionki = 9,
+    zrodlo = "Opracowanie własne na podstawie danych treningowych."
+  ))
+} else {
+  cat("W zbiorze treningowym nie występują obserwacje niedodatnie.\n")
+}
+```
+
+```{r boxcox-transformacja-dane, include=FALSE}
+# TRANSFORMACJA DIAGNOSTYCZNA | dla każdego węzła używamy
+# przesunięcia i lambda oszacowanych tylko na treningu.
+# Prognozy bazowe w dalszej części raportu nie są zmieniane.
+
+dane_boxcox <- przesuniete_boxcox |>
+  left_join(
+    select(parametry_boxcox, id_wezla, lambda),
+    by = "id_wezla"
+  ) |>
+  group_by(id_wezla) |>
+  mutate(
+    wartosc_boxcox = if (is.finite(first(lambda))) {
+      fabletools::box_cox(wartosc_przesunieta, first(lambda))
+    } else {
+      rep(NA_real_, n())
+    }
+  ) |>
+  ungroup()
+
+# Kontrola odtworzenia oryginalnej skali (nie prognoza).
+dane_boxcox <- dane_boxcox |>
+  group_by(id_wezla) |>
+  mutate(
+    wartosc_odtworzona = if (is.finite(first(lambda))) {
+      fabletools::inv_box_cox(wartosc_boxcox, first(lambda)) -
+        first(przesuniecie)
+    } else {
+      rep(NA_real_, n())
+    }
+  ) |>
+  ungroup()
+
+stopifnot(
+  "Transformacja odwrotna musi odzyskiwać serię oryginalną." =
+    all(abs(dane_boxcox$wartosc_odtworzona - dane_boxcox$mld_usd) < 1e-6,
+        na.rm = TRUE),
+  "Dla wszystkich oszacowanych lambda odtworzenie musi być skończone." =
+    all(is.finite(dane_boxcox$wartosc_odtworzona[
+      is.finite(dane_boxcox$lambda)]))
+)
+
+# Do statystyk wybieramy pełne bloki po 12 miesięcy.
+statystyki_boxcox <- bloki_boxcox |>
+  select(id_wezla, data, blok) |>
+  inner_join(dane_boxcox, by = c("id_wezla", "data")) |>
+  group_by(id_wezla, wezel, panel, blok) |>
+  summarise(
+    srednia_przed = mean(mld_usd),
+    sd_przed = sd(mld_usd),
+    srednia_po = if (all(is.finite(wartosc_boxcox))) {
+      mean(wartosc_boxcox)
+    } else {
+      NA_real_
+    },
+    sd_po = if (all(is.finite(wartosc_boxcox))) {
+      sd(wartosc_boxcox)
+    } else {
+      NA_real_
+    },
+    .groups = "drop"
+  )
+```
+
+```{r boxcox-zmiennosc-wykres, fig.height=10, fig.cap="Zależność odchylenia standardowego od średnich miesięcznych wpływów w kolejnych 12-miesięcznych blokach treningowych"}
+# DIAGNOSTYKA WIZUALNA | każdy punkt odpowiada jednemu pełnemu
+# 12-miesięcznemu blokowi. Linia regresji jest jedynie pomocą wizualną.
+
+ggplot(statystyki_boxcox, aes(x = srednia_przed, y = sd_przed)) +
+  geom_point(colour = wyglad$kolory$obserwacje, size = 1.7) +
+  geom_smooth(
+    method = "lm", se = FALSE,
+    colour = wyglad$kolory$acf_roczne, linewidth = 0.55
+  ) +
+  panele_szeregow(skale = "free") +
+  labs(
+    x = "Średnie miesięczne wpływy (mld USD)",
+    y = "Odchylenie standardowe (mld USD)"
+  ) +
+  motyw_szeregow
+```
+
+```{r boxcox-zmiennosc-po-wykres, fig.height=10, fig.cap="Zależność odchylenia standardowego od średniej w 12-miesięcznych blokach po transformacji Boxa-Coxa"}
+# ODPOWIEDNIK WYKRESU PRZED | pokazuje tę samą zależność po
+# transformacji, wyłącznie dla szeregów z wyznaczonym parametrem.
+
+statystyki_po_boxcox <- statystyki_boxcox |>
+  filter(is.finite(srednia_po), is.finite(sd_po))
+
+if (nrow(statystyki_po_boxcox) > 0L) {
+  wykres_zmiennosci_po <- ggplot(
+    statystyki_po_boxcox,
+    aes(x = srednia_po, y = sd_po)
+  ) +
+    geom_point(colour = wyglad$kolory$acf_roczne, size = 1.7) +
+    geom_smooth(
+      method = "lm", se = FALSE,
+      colour = wyglad$kolory$obserwacje, linewidth = 0.55
+    ) +
+    panele_szeregow(skale = "free") +
+    labs(
+      x = "Średnia w 12-miesięcznym bloku po transformacji",
+      y = "Odchylenie standardowe po transformacji"
+    ) +
+    motyw_szeregow
+  print(wykres_zmiennosci_po)
+} else {
+  cat("Nie można narysować zmienności po transformacji.\n")
+}
+```
+
+Wykres ten odpowiada poprzedniemu rysunkowi średniej i odchylenia
+standardowego, ale obie wielkości obliczono w skali przekształconej.
+Słabsza zależność może wskazywać na skuteczniejszą stabilizację wahań.
+
+## Wykresy porównawcze: przed przesunięciem i po przesunięciu
+
+Na pierwszym wykresie obie linie są wyrażone w **mld USD**. Dzięki temu
+można odczytać dokładnie, jak wyznaczona stała \(c_i\) przesuwa cały
+szereg, bez zmiany kolejności ani rozpiętości obserwacji. Pokazujemy
+tylko węzły, dla których \(c_i>0\).
+
+```{r boxcox-wykres-przesuniecie, fig.height=7, fig.cap="Przebiegi szeregów treningowych przed przesunięciem i po przesunięciu (ta sama skala w obrębie węzła)"}
+# WIZUALIZACJA PRZESUNIĘCIA | identyczna skala dla obu linii.
+
+dane_wykres_przesuniecie <- dane_boxcox |>
+  filter(przesuniecie > 0) |>
+  select(id_wezla, panel, miesiac, mld_usd, wartosc_przesunieta) |>
+  tidyr::pivot_longer(
+    cols = c(mld_usd, wartosc_przesunieta),
+    names_to = "etap", values_to = "wartosc"
+  ) |>
+  mutate(
+    etap = factor(
+      etap,
+      levels = c("mld_usd", "wartosc_przesunieta"),
+      labels = c("Przed przesunięciem", "Po przesunięciu")
+    )
+  )
+
+if (nrow(dane_wykres_przesuniecie) > 0L) {
+  wykres_przesuniecia <- ggplot(
+    dane_wykres_przesuniecie,
+    aes(x = miesiac, y = wartosc, colour = etap)
+  ) +
+    geom_hline(yintercept = minimum_boxcox, linetype = "dashed",
+               colour = wyglad$kolory$granica, linewidth = 0.3) +
+    geom_line(linewidth = wyglad$wykres$grubosc_linii) +
+    panele_szeregow(skale = "free_y") +
+    scale_x_date(date_breaks = "2 years", date_labels = "%Y") +
+    scale_colour_manual(values = c(
+      "Przed przesunięciem" = wyglad$kolory$obserwacje,
+      "Po przesunięciu" = wyglad$kolory$acf_roczne
+    )) +
+    labs(x = "Rok", y = "Wpływy (mld USD)", colour = NULL) +
+    motyw_szeregow
+  print(wykres_przesuniecia)
+} else {
+  cat("Żaden z szeregów nie wymagał przesunięcia.\n")
+}
+```
+
+## Przebiegi szeregów przed transformacją i po transformacji Boxa-Coxa
+
+Każdy węzeł ma **dwa sąsiednie panele**: szereg oryginalny (przed) oraz
+wynik przekształcenia z oszacowanym \(\lambda\) (po), z uwzględnieniem
+wcześniejszego przesunięcia. Skale osi Y są niezależne, ponieważ wartości
+przed transformacją są podawane w mld USD, a po niej w skali Boxa-Coxa.
+Porównujemy więc kształt i rozkład wahań, a nie wysokość osi pionowych.
+
+```{r boxcox-wykresy-szeregow-po, fig.height=5.8, fig.show='asis', fig.cap="Szeregi treningowe przed transformacją oraz po przesuniętej transformacji Boxa-Coxa (skale pionowe niezależne)"}
+# Dwa szeregi na wykres, każdy w parze PRZED / PO.
+# Para paneli tego samego węzła znajduje się w jednym wierszu.
+
+id_boxcox_mozliwe <- parametry_boxcox |>
+  filter(is.finite(lambda)) |>
+  pull(id_wezla)
+
+if (length(id_boxcox_mozliwe) > 0L) {
+  zestawy_boxcox <- split(
+    id_boxcox_mozliwe,
+    ceiling(seq_along(id_boxcox_mozliwe) / 2L)
+  )
+
+  for (wybrane_id in zestawy_boxcox) {
+    dane_porownanie_boxcox <- dane_boxcox |>
+      filter(id_wezla %in% wybrane_id) |>
+      mutate(
+        panel = factor(as.character(panel),
+                       levels = unique(as.character(panel)))
+      ) |>
+      select(panel, miesiac, mld_usd, wartosc_boxcox) |>
+      tidyr::pivot_longer(
+        cols = c(mld_usd, wartosc_boxcox),
+        names_to = "etap", values_to = "wartosc"
+      ) |>
+      mutate(
+        etap = factor(
+          etap,
+          levels = c("mld_usd", "wartosc_boxcox"),
+          labels = c("Przed (mld USD)", "Po (Box-Cox)")
+        )
+      )
+
+    wykres_boxcox <- ggplot(
+      dane_porownanie_boxcox,
+      aes(x = miesiac, y = wartosc)
+    ) +
+      geom_line(colour = wyglad$kolory$acf_roczne,
+                linewidth = wyglad$wykres$grubosc_linii) +
+      facet_wrap(vars(panel, etap), scales = "free_y", ncol = 2,
+                 labeller = labeller(
+                   panel = label_wrap_gen(width = 24)
+                 )) +
+      scale_x_date(date_breaks = "2 years", date_labels = "%Y") +
+      labs(x = "Rok", y = "Wartość (skale niezależne)") +
+      motyw_szeregow
+    print(wykres_boxcox)
+  }
+} else {
+  cat("Nie można wyznaczyć transformacji dla żadnego szeregu.\n")
+}
+```
+
+### Obserwacje niedodatnie przed przesunięciem
+
+Poniższy wykres, jeśli takie obserwacje istnieją, wskazuje oryginalne
+wartości niedodatnie. **Czerwone punkty** pokazują miesiące, w których
+było to konieczne. Po zastosowaniu stałej wszystkie dane wejściowe do
+Boxa-Coxa mają wartość co najmniej 0,5 mld USD.
+
+```{r boxcox-wykres-niedodatnie, fig.height=4.4, fig.cap="Obserwacje niedodatnie w oryginalnych szeregach treningowych"}
+# Kontrola źródłowych wartości niedodatnich.
+
+dane_boxcox_brak <- dane_boxcox |>
+  filter(mld_usd <= 0)
+
+if (nrow(dane_boxcox_brak) > 0L) {
+  wykres_brak_boxcox <- dane_boxcox |>
+    semi_join(dane_boxcox_brak, by = "id_wezla") |>
+    ggplot(aes(x = miesiac, y = mld_usd)) +
+    geom_hline(yintercept = 0, colour = wyglad$kolory$granica,
+               linetype = "dashed", linewidth = 0.35) +
+    geom_line(colour = wyglad$kolory$obserwacje, linewidth = 0.6) +
+    geom_point(
+      data = dane_boxcox_brak,
+      colour = "#B3261E", size = 1.9
+    ) +
+    panele_szeregow(skale = "free_y") +
+    scale_x_date(date_breaks = "2 years", date_labels = "%Y") +
+    labs(x = "Rok", y = "Oryginalne wpływy (mld USD)") +
+    motyw_szeregow
+  print(wykres_brak_boxcox)
+} else {
+  cat("W oryginalnych szeregach nie ma obserwacji niedodatnich.\n")
+}
+```
+
+## Dobór parametru i ocena efektu transformacji
+
+Ocenę uzupełniamy o współczynnik zmienności odchyleń standardowych
+z kolejnych 12-miesięcznych bloków oraz o pomocniczą korelację rang
+Spearmana między średnią a odchyleniem standardowym. Wartości te liczymy
+**przed transformacją i po niej**, dzięki czemu można sprawdzić, czy
+rozrzut odchyleń standardowych zmniejszył się po przekształceniu.
+Współczynniki nie są formalnymi testami heteroskedastyczności, a
+ich porównanie nie dowodzi poprawy dokładności prognoz.
+
+```{r boxcox-ocena-dane, include=FALSE}
+# MIARY POMOCNICZE | korelacja poziomu ze zmiennością oraz CV odchyleń
+# standardowych w kolejnych blokach. Porównania tylko w obrębie węzła.
+
+korelacja_boxcox <- function(x, y) {
+  poprawne <- is.finite(x) & is.finite(y)
+  if (sum(poprawne) < 4L ||
+      dplyr::n_distinct(x[poprawne]) < 2L ||
+      dplyr::n_distinct(y[poprawne]) < 2L) {
+    return(NA_real_)
+  }
+  cor(x[poprawne], y[poprawne], method = "spearman")
+}
+
+cv_boxcox <- function(x) {
+  if (length(x) < 2L || any(!is.finite(x)) || mean(x) <= 0) {
+    return(NA_real_)
+  }
+  sd(x) / mean(x)
+}
+
+ocena_boxcox <- statystyki_boxcox |>
+  group_by(id_wezla, wezel) |>
+  summarise(
+    cv_sd_przed = cv_boxcox(sd_przed),
+    cv_sd_po = cv_boxcox(sd_po),
+    rho_przed = korelacja_boxcox(srednia_przed, sd_przed),
+    rho_po = korelacja_boxcox(srednia_po, sd_po),
+    .groups = "drop"
+  ) |>
+  left_join(parametry_boxcox, by = c("id_wezla", "wezel")) |>
+  arrange(id_wezla)
+
+# Jawna kontrola interpretacji: brak λ oznacza brak transformacji,
+# a nie przyjęcie λ=0 ani λ=1.
+tabela_boxcox <- ocena_boxcox |>
+  transmute(
+    Szereg = wezel,
+    `Min. przed` = minimum,
+    `Stała c` = przesuniecie,
+    `Min. po` = minimum_po,
+    `Lambda` = lambda,
+    `CV SD przed` = cv_sd_przed,
+    `CV SD po` = cv_sd_po
+  )
+
+tabela_korelacji_boxcox <- ocena_boxcox |>
+  transmute(
+    Szereg = wezel,
+    `Spearman przed` = rho_przed,
+    `Spearman po` = rho_po
+  )
+```
+
+```{r boxcox-tabela-parametrow}
+# TABELA PARAMETRÓW | dodatniość, oszacowane lambda oraz rozrzut
+# odchyleń standardowych w blokach przed i po transformacji.
+
+tabela_praca(
+  dane = tabela_boxcox,
+  podpis = "Parametry przesuniętej transformacji Boxa-Coxa i zmienność blokowa",
+  miejsca_dz = c(0, 2, 2, 2, 2, 2, 2),
+  wyroznienie = "brak",
+  rozmiar_czcionki = 8.2,
+  zrodlo = "Opracowanie własne na podstawie danych treningowych."
+)
+```
+
+```{r boxcox-tabela-korelacji}
+# TABELA KORELACJI | pomocniczy opis zależności poziomu od zmienności.
+
+tabela_praca(
+  dane = tabela_korelacji_boxcox,
+  podpis = "Korelacja rang między średnią a odchyleniem standardowym w blokach",
+  miejsca_dz = 2,
+  wyroznienie = "brak",
+  zrodlo = "Opracowanie własne na podstawie danych treningowych."
+)
+```
+
+```{r boxcox-cv-wykres, fig.height=7.5, fig.cap="Zmienność odchyleń standardowych między blokami: przed i po transformacji Boxa-Coxa"}
+# WYKRES PORÓWNAWCZY | porównujemy miarę zmienności blokowej
+# wyłącznie dla węzłów, dla których transformacja była dopuszczalna.
+
+dane_cv_boxcox <- ocena_boxcox |>
+  filter(is.finite(cv_sd_po)) |>
+  select(id_wezla, wezel, cv_sd_przed, cv_sd_po) |>
+  tidyr::pivot_longer(
+    cols = c(cv_sd_przed, cv_sd_po),
+    names_to = "wariant", values_to = "cv_sd"
+  ) |>
+  mutate(
+    wariant = factor(
+      wariant,
+      levels = c("cv_sd_przed", "cv_sd_po"),
+      labels = c("Przed transformacją", "Po transformacji")
+    ),
+    wezel = factor(wezel, levels = rev(unique(ocena_boxcox$wezel)))
+  )
+
+if (nrow(dane_cv_boxcox) > 0L) {
+  wykres_cv_boxcox <-
+    ggplot(dane_cv_boxcox, aes(x = wezel, y = cv_sd, fill = wariant)) +
+    geom_col(position = position_dodge(width = 0.72), width = 0.65) +
+    coord_flip() +
+    scale_fill_manual(values = c(
+      "Przed transformacją" = wyglad$kolory$acf,
+      "Po transformacji" = wyglad$kolory$acf_roczne
+    )) +
+    labs(x = NULL, y = "CV odchyleń standardowych", fill = NULL) +
+    motyw_szeregow
+  print(wykres_cv_boxcox)
+} else {
+  cat("Nie wyznaczono transformacji dla żadnego szeregu: brak wykresu.\n")
+}
+```
+
+Wartości \(CV\) i współczynników korelacji traktujemy jako **diagnostykę
+pomocniczą**, a nie kryterium automatycznego wyboru modelu. W szczególności
+mniejszy \(CV\) po transformacji nie musi oznaczać mniejszych błędów
+prognoz. Ostateczną decyzję o użyciu Boxa-Coxa w modelach należy podjąć
+po porównaniu prognoz bez transformacji i po transformacji na tym samym
+zbiorze walidacyjnym, z błędami liczonymi w pierwotnej skali mld USD.
+Dla hierarchii uzgadnianie prognoz odbywa się **po transformacji odwrotnej**,
+również w oryginalnych jednostkach, ponieważ przekształcenie Boxa-Coxa
+nie zachowuje addytywności sum.
+
+Metoda: Guerrero, V. M. (1993), *Time-series analysis supported by power
+transformations*, *Journal of Forecasting*, 12, 37–48.
+Implementacja: [dokumentacja `feasts::guerrero()`](https://feasts.tidyverts.org/reference/guerrero.html).
+
+Zastosowany wariant z przesunięciem wymaga ponownej interpretacji wyników
+w tabelach i na wykresach. Zmniejszenie CV odchyleń standardowych lub
+osłabienie korelacji Spearmana jest przesłanką stabilizacji zmienności,
+ale nie przesądza o poprawie jakości prognoz. Z tego względu nie
+przyjmujemy z góry, że przesunięcie do minimum 0,5 mld USD jest
+korzystne w każdym węźle; należy porównać je z wariantem bez
+przesunięcia i z modelami bez transformacji.
+
+```{r boxcox-podsumowanie-efektu, results='asis'}
+# Wyniki zależne od faktycznych danych, bez utrwalonych wniosków liczbowych.
+poprawa_cv <- ocena_boxcox |>
+  filter(is.finite(cv_sd_przed), is.finite(cv_sd_po)) |>
+  mutate(poprawa = cv_sd_po < cv_sd_przed)
+
+if (nrow(poprawa_cv) > 0L) {
+  cat(sprintf(
+    "Współczynnik CV odchyleń standardowych zmniejszył się dla %d z %d szeregów z dostępnym porównaniem.\n\n",
+    sum(poprawa_cv$poprawa), nrow(poprawa_cv)
+  ))
+}
+
+z_przesunieciem <- parametry_boxcox |>
+  filter(przesuniecie > 0) |>
+  pull(wezel)
+if (length(z_przesunieciem) > 0L) {
+  cat("Przesunięcie zastosowano do następujących węzłów: ",
+      paste(z_przesunieciem, collapse = ", "), ".\n\n", sep = "")
+}
+```
+
+\newpage
+
+# Prognozy bazowe
+
+Każdą metodę dopasowujemy osobno do każdego węzła hierarchii.
+
+- **Naive** powtarza ostatnią zaobserwowaną wartość.
+- **SNaive** powtarza wartość z odpowiadającego miesiąca ostatniego dostępnego cyklu rocznego.
+- **ETS** dobiera składowe wygładzania wykładniczego na podstawie AICc.
+- **ARIMA** dobiera rzędy modelu z uwzględnieniem składowej sezonowej, wykorzystując AICc do porównania modeli kandydujących.
+
+[Dokumentacja ETS](https://fable.tidyverts.org/reference/ETS.html)
+oraz [dokumentacja ARIMA](https://fable.tidyverts.org/reference/ARIMA.html).
+
+```{r modele-i-prognozy, include=FALSE}
+# MODELE I PROGNOZY | dopasowujemy Naive, SNaive, ETS i ARIMA
+# oddzielnie do każdego węzła w danych treningowych.
+# `forecast` liczy prognozy na daty walidacyjne; walidacja sprawdza
+# kompletność i skończoność otrzymanych prognoz punktowych.
+# Modele i prognozy powstają tu, a będą narysowane później.
+
+modele_bazowe <- trening |>
+  model(
+    Naive = NAIVE(mld_usd),
+    SNaive = SNAIVE(mld_usd ~ lag(okres_sezonowy)),
+    ETS = ETS(mld_usd),
+    ARIMA = ARIMA(mld_usd, approximation = FALSE),
+    .safely = FALSE
+  )
+
+# Prognoza otrzymuje klucze i daty walidacji. Kwoty są używane na wykresie.
+prognozy_bazowe <- forecast(modele_bazowe, new_data = select(walidacja, -mld_usd))
+stopifnot(
+  "Prognozy muszą pokrywać wszystkie miesiące i węzły dla każdego modelu." =
+    nrow(prognozy_bazowe) == nrow(walidacja) * length(mable_vars(modele_bazowe)) &&
+    all(is.finite(prognozy_bazowe$.mean))
+)
+```
+
+Każda ścieżka prognozy powstaje na koniec treningu. Ciemna linia
+pokazuje rzeczywiste wpływy. Zacienienie i pionowa kreska wskazują
+okres walidacji. Panele mają osobne skale pionowe.
+
+```{r prognozy-wykres-dane, include=FALSE}
+# DANE WYKRESU PROGNOZ | ograniczamy historię do ostatnich
+# `wyglad$historia_prognoz` miesięcy treningowych i walidacji,
+# dołączamy etykiety węzłów do obserwacji i prognoz.
+
+od_kiedy <- max(daty_trening) - (wyglad$historia_prognoz - 1L)
+obserwacje <- dane_ts |> filter(data >= od_kiedy) |> z_panelami()
+prognozy <- z_panelami(prognozy_bazowe)
+```
+
+```{r wykresy-prognoz, fig.cap="Prognozy bazowe i obserwacje według węzłów hierarchii", fig.show='asis'}
+# WYKRESY PROGNOZ | obserwacje rzeczywiste, prognozy czterech modeli
+# i wydzielony okres walidacyjny są rysowane w osobnych panelach.
+# Różnice w kolorze i typie linii identyfikują modele.
+
+for (ids in zestawy_paneli) {
+  wybrane_prognozy <- filter(prognozy, id_wezla %in% ids)
+  p <- ggplot() +
+    tlo_walidacji +
+    granica_walidacji +
+    geom_line(data = filter(obserwacje, id_wezla %in% ids),
+              aes(miesiac, mld_usd), colour = wyglad$kolory$obserwacje,
+              linewidth = wyglad$wykres$grubosc_linii)
+  if (h_walidacji > 1L) {
+    p <- p + geom_line(data = wybrane_prognozy,
+                      aes(miesiac, .mean, colour = .model, linetype = .model),
+                      linewidth = wyglad$wykres$grubosc_linii)
+  }
+  print(
+    p +
+      geom_point(data = wybrane_prognozy, aes(miesiac, .mean, colour = .model),
+                 size = wyglad$wykres$punkty_prognoz) +
+      panele_szeregow("free_y") +
+      scale_colour_manual(values = wyglad$kolory$modele, breaks = names(wyglad$kolory$modele)) +
+      scale_linetype_manual(values = wyglad$linie_modeli, breaks = names(wyglad$kolory$modele)) +
+      scale_x_date(date_labels = "%Y-%m", breaks = scales::breaks_pretty(n = 4)) +
+      labs(x = NULL, y = "mld USD", colour = NULL, linetype = NULL) +
+      motyw_szeregow
+  )
+}
+```
+
+## Interpretacja pierwszych prognoz
+
+Dla wybranych szeregów porównujemy termin najwyższych wpływów
+oraz sprawdzamy, czy obserwacja w tym miesiącu mieści się pomiędzy
+najniższą i najwyższą prognozą punktową.
+
+```{r komentarz-prognoz-dane, include=FALSE}
+# PORÓWNANIE SZCZYTÓW | identyfikujemy największe wartości obserwacji
+# w walidacji i miesiące najwyższej prognozy w każdym modelu.
+
+obserwowane_szczyty <- z_panelami(walidacja) |>
+  filter(id_wezla %in% wezly_omawiane$id_wezla) |>
+  group_by(id_wezla) |>
+  filter(mld_usd == max(mld_usd)) |>
+  select(id_wezla, data, wezel, mld_usd) |>
+  ungroup()
+
+szczyty_prognoz <- prognozy |>
+  filter(id_wezla %in% wezly_omawiane$id_wezla) |>
+  group_by(id_wezla, .model) |>
+  filter(.mean == max(.mean), n_distinct(.mean) > 1L) |>
+  ungroup()
+```
+
+```{r komentarz-prognoz, results="asis"}
+# INTERPRETACJA PROGNOZ | dla wybranych węzłów opisujemy terminy
+# szczytów i położenie obserwacji względem zakresu prognoz punktowych.
+
+for (id in wezly_omawiane$id_wezla) {
+  szczyt <- filter(obserwowane_szczyty, id_wezla == id)
+  zgodne <- szczyty_prognoz |>
+    semi_join(szczyt, by = c("id_wezla", "data")) |>
+    pull(.model) |>
+    unique()
+  termin <- paste(miesiac(szczyt$data), collapse = ", ")
+  wspolny_termin <- if (length(zgodne) > 0L) {
+    paste("Szczyt w tym samym miesiącu pokazują modele", paste(zgodne, collapse = ", "))
+  } else {
+    "Żadna z prognoz o zmiennym przebiegu nie wskazuje szczytu w tym samym miesiącu"
+  }
+  cat(sprintf("**%s.** Najwyższe wpływy w walidacji odnotowano w %s (%s mld USD). ",
+              first(szczyt$wezel), termin, liczba(first(szczyt$mld_usd))))
+  if (h_walidacji > 1L && nrow(szczyt) < h_walidacji) {
+    cat(wspolny_termin, ". ", sep = "")
+  }
+  if (nrow(szczyt) == 1L) {
+    w_szczycie <- semi_join(prognozy, szczyt, by = c("id_wezla", "data"))
+    minimum <- min(w_szczycie$.mean)
+    maksimum <- max(w_szczycie$.mean)
+    polozenie <- case_when(
+      szczyt$mld_usd > maksimum ~ "Obserwacja przekracza wszystkie prognozy punktowe.",
+      szczyt$mld_usd < minimum ~ "Obserwacja jest poniżej wszystkich prognoz punktowych.",
+      TRUE ~ "Obserwacja mieści się w tym zakresie."
+    )
+    cat(sprintf("Prognozy na ten miesiąc wynoszą od %s do %s mld USD. %s",
+                liczba(minimum), liczba(maksimum), polozenie))
+  }
+  cat("\n\n")
+}
+```
+
+
+
+\newpage
+
+# Prognozowanie z przesuniętą transformacją Boxa-Coxa
+
+## Założenia i odwrócenie transformacji
+
+W tej części sprawdzamy, czy stabilizacja zmienności przekłada się na poprawę
+prognoz. Dla **wszystkich dziesięciu węzłów** budujemy dwa dodatkowe modele:
+ETS po transformacji (`ETS_BC`) i sezonowy ARIMA po transformacji (`ARIMA_BC`).
+Warianty bez transformacji (`ETS`, `ARIMA`) pochodzą bez zmian z poprzedniej
+sekcji, dzięki czemu porównanie dotyczy tych samych okresów treningu
+i walidacji oraz tych samych rodzin modeli. Nie zakładamy z góry,
+że transformacja jest korzystna dla każdego szeregu.
+
+Wykorzystujemy **te same parametry**, które oszacowano wcześniej wyłącznie
+na zbiorze treningowym: przesunięcie $c_i$ i parametr $\lambda_i$ metody
+Guerrero. Szereg poddany modelowaniu ma postać
+\[
+ w_{i,t}=BC(y_{i,t}+c_i;\lambda_i).
+\]
+Prognozowanie w tej skali wymaga odwrócenia transformacji, a następnie
+odjęcia przesunięcia. Samo $BC^{-1}(\hat w;\lambda_i)-c_i$ odpowiada
+zwykle **medianie**, a nie wartości oczekiwanej rozkładu prognostycznego.
+Do obliczania średniej na oryginalnej skali stosujemy standardową
+**przybliżoną korektę obciążenia**, uwzględniając wariancję prognozy
+$\sigma_h^2$ w skali transformowanej:
+\[
+\widehat{E}(y_{i,T+h})\approx
+\begin{cases}
+ e^{\hat w_h}\left(1+\dfrac{\sigma_h^2}{2}\right)-c_i,
+ & \lambda_i=0,\\[6pt]
+ (1+\lambda_i\hat w_h)^{1/\lambda_i}
+ \left(1+\dfrac{(1-\lambda_i)\sigma_h^2}
+ {2(1+\lambda_i\hat w_h)^2}\right)-c_i,
+ & \lambda_i\ne0.
+\end{cases}
+\]
+Jest to przybliżenie drugiego rzędu, a nie dokładna wartość oczekiwana.
+Wymaga dodatniego wyrażenia $1+\lambda_i\hat w_h$; ewentualne naruszenie
+tego warunku jest sygnalizowane błędem, zamiast zwracania niepoprawnych
+liczb. Wyniki oceniamy **wyłącznie w mld USD** i jeszcze ich nie uzgadniamy
+hierarchicznie.
+
+Źródło metody korekty: Hyndman i Athanasopoulos, *Forecasting: Principles
+and Practice*, rozdział *Forecasting using transformations*.
+
+```{r boxcox-prognozy-modele, include=FALSE}
+# DANE DLA MODELI | korzystamy z już oszacowanych parametrów Boxa-Coxa.
+# `dane_boxcox` zawiera szeregi treningowe po przesunięciu i transformacji;
+# niczego nie estymujemy na walidacji i nie modyfikujemy `trening`.
+
+stopifnot(
+  "Parametry Boxa-Coxa muszą być skończone dla każdego węzła." =
+    nrow(parametry_boxcox) == nrow(wezly) &&
+    all(is.finite(parametry_boxcox$lambda)) &&
+    all(is.finite(parametry_boxcox$przesuniecie)),
+  "Dane treningowe po Boxie-Coxie muszą być kompletne." =
+    nrow(dane_boxcox) == nrow(trening) &&
+    all(is.finite(dane_boxcox$wartosc_boxcox))
+)
+
+trening_boxcox <- dane_boxcox |>
+  select(data, grupa, kategoria, wartosc_boxcox) |>
+  tsibble::as_tsibble(index = data, key = c(grupa, kategoria))
+
+# Dopasowanie jak w modelach bazowych; do każdego węzła osobno.
+modele_boxcox <- trening_boxcox |>
+  model(
+    ETS_BC = ETS(wartosc_boxcox),
+    ARIMA_BC = ARIMA(wartosc_boxcox, approximation = FALSE),
+    .safely = FALSE
+  )
+
+# Są to jeszcze prognozy NA SKALI TRANSFORMOWANEJ.
+prognozy_boxcox_skala <- forecast(
+  modele_boxcox,
+  new_data = select(walidacja, -mld_usd)
+)
+
+stopifnot(
+  "Modele Boxa-Coxa muszą prognozować wszystkie węzły i miesiące." =
+    nrow(prognozy_boxcox_skala) == nrow(walidacja) * 2L &&
+    all(is.finite(prognozy_boxcox_skala$.mean))
+)
+```
+
+```{r boxcox-prognozy-odwrocenie, include=FALSE}
+# ODWROTNOŚĆ | prognoza średnia w mld USD, wraz z przybliżoną korektą
+# obciążenia. Wariancję bierzemy z rozkładu prognozy modelu ETS/ARIMA.
+# Samo `inv_box_cox` wyznacza medianę; nie używamy jej jako średniej.
+
+srednia_odwrocona_boxcox <- function(mu, sigma2, lambda) {
+  stopifnot(
+    length(lambda) == 1L, is.finite(lambda),
+    length(mu) == length(sigma2),
+    all(is.finite(mu)), all(is.finite(sigma2)),
+    all(sigma2 >= 0)
+  )
+  if (abs(lambda) < 1e-8) {
+    return(exp(mu) * (1 + sigma2 / 2))
+  }
+  podstawa <- 1 + lambda * mu
+  if (any(!is.finite(podstawa)) || any(podstawa <= 0)) {
+    stop(paste(
+      "Nie można bezpiecznie zastosować korekty średniej Boxa-Coxa:",
+      "1 + lambda * prognoza musi być dodatnie."
+    ))
+  }
+  podstawa^(1 / lambda) *
+    (1 + (1 - lambda) * sigma2 / (2 * podstawa^2))
+}
+
+if (!requireNamespace("distributional", quietly = TRUE)) {
+  stop("Brakuje pakietu 'distributional': install.packages('distributional').")
+}
+
+prognozy_boxcox_odwrocone <- z_panelami(prognozy_boxcox_skala) |>
+  left_join(
+    select(parametry_boxcox, id_wezla, lambda, przesuniecie),
+    by = "id_wezla"
+  ) |>
+  group_by(id_wezla, .model) |>
+  mutate(
+    wariancja_bc = distributional::variance(wartosc_boxcox),
+    prognoza_mediana = fabletools::inv_box_cox(.mean, first(lambda)) -
+      first(przesuniecie),
+    prognoza_srednia = srednia_odwrocona_boxcox(
+      .mean, wariancja_bc, first(lambda)
+    ) - first(przesuniecie)
+  ) |>
+  ungroup()
+
+stopifnot(
+  "Brak parametru lambda lub przesunięcia dla prognozy." =
+    all(is.finite(prognozy_boxcox_odwrocone$lambda)) &&
+    all(is.finite(prognozy_boxcox_odwrocone$przesuniecie)),
+  "Prognozy po odwróceniu muszą być skończone." =
+    all(is.finite(prognozy_boxcox_odwrocone$prognoza_srednia)) &&
+    all(is.finite(prognozy_boxcox_odwrocone$prognoza_mediana)),
+  "Wariancje prognostyczne muszą być nieujemne." =
+    all(is.finite(prognozy_boxcox_odwrocone$wariancja_bc)) &&
+    all(prognozy_boxcox_odwrocone$wariancja_bc >= 0)
+)
+
+# Nazwy modeli i klucze walidacji zachowujemy do dalszego porównania.
+prognozy_boxcox_mld <- prognozy_boxcox_odwrocone |>
+  transmute(
+    id_wezla, wezel, panel, data, miesiac,
+    model = as.character(.model),
+    prognoza = prognoza_srednia,
+    mediana = prognoza_mediana,
+    lambda, przesuniecie
+  )
+
+# Kontrola pokrycia dokładnie tych samych dat i węzłów co walidacja.
+klucze_walidacji_bc <- z_panelami(walidacja) |>
+  select(id_wezla, data)
+stopifnot(
+  "Każdy model BC musi pokrywać dokładnie zbiór walidacyjny." =
+    nrow(prognozy_boxcox_mld) == 2L * nrow(klucze_walidacji_bc) &&
+    nrow(anti_join(
+      distinct(prognozy_boxcox_mld, id_wezla, data),
+      klucze_walidacji_bc, by = c("id_wezla", "data")
+    )) == 0L &&
+    nrow(anti_join(
+      klucze_walidacji_bc,
+      distinct(prognozy_boxcox_mld, id_wezla, data),
+      by = c("id_wezla", "data")
+    )) == 0L
+)
+```
+
+## Porównanie prognoz na oryginalnej skali
+
+Wykresy zestawiają prognozy z oryginalnych modeli ETS i ARIMA oraz ich
+wariantów z przesuniętą transformacją Boxa-Coxa. **Wszystkie cztery linie
+prognoz są wyrażone w mld USD**, co umożliwia ich bezpośrednie porównanie
+z rzeczywistymi wpływami. Wykresy nie przedstawiają modeli Naive i SNaive,
+które pozostają w niezmienionej sekcji prognoz bazowych.
+
+```{r boxcox-prognozy-porownanie-dane, include=FALSE}
+# Łączymy tylko ETS i ARIMA z poprzedniej sekcji z ich wersjami BC.
+# Kolumna `prognoza` w obu przypadkach ma jednostkę mld USD.
+
+prognozy_bez_bc <- z_panelami(prognozy_bazowe) |>
+  filter(.model %in% c("ETS", "ARIMA")) |>
+  transmute(
+    id_wezla, wezel, panel, data, miesiac,
+    model = as.character(.model), prognoza = .mean
+  )
+
+porownanie_prognoz_boxcox <- bind_rows(
+  prognozy_bez_bc,
+  select(prognozy_boxcox_mld,
+         id_wezla, wezel, panel, data, miesiac, model, prognoza)
+) |>
+  left_join(
+    z_panelami(walidacja) |>
+      select(id_wezla, data, rzeczywiste = mld_usd),
+    by = c("id_wezla", "data")
+  ) |>
+  mutate(
+    model = factor(model, levels = c("ETS", "ETS_BC", "ARIMA", "ARIMA_BC")),
+    rodzina = if_else(grepl("^ETS", as.character(model)), "ETS", "ARIMA"),
+    wariant = if_else(grepl("_BC$", as.character(model)),
+                      "Box-Cox", "Bez transformacji")
+  )
+
+stopifnot(
+  "Oczekiwano czterech wariantów prognozy dla każdego miesiąca i węzła." =
+    nrow(porownanie_prognoz_boxcox) == 4L * nrow(walidacja) &&
+    all(is.finite(porownanie_prognoz_boxcox$prognoza)) &&
+    all(is.finite(porownanie_prognoz_boxcox$rzeczywiste)) &&
+    all(!is.na(porownanie_prognoz_boxcox$model)) &&
+    nrow(porownanie_prognoz_boxcox |>
+      count(id_wezla, data, model) |>
+      filter(n != 1L)) == 0L
+)
+
+kolory_boxcox_prognozy <- c(
+  ETS = wyglad$kolory$modele[["ETS"]],
+  ETS_BC = "#19A3A0",
+  ARIMA = wyglad$kolory$modele[["ARIMA"]],
+  ARIMA_BC = "#BD73B8"
+)
+linie_boxcox_prognozy <- c(
+  ETS = "solid", ETS_BC = "longdash",
+  ARIMA = "dotdash", ARIMA_BC = "dashed"
+)
+etykiety_boxcox_prognozy <- c(
+  ETS = "ETS", ETS_BC = "ETS + Box-Cox",
+  ARIMA = "ARIMA", ARIMA_BC = "ARIMA + Box-Cox"
+)
+```
+
+```{r boxcox-prognozy-wykresy, fig.cap="Prognozy ETS i ARIMA bez transformacji i po przesuniętej transformacji Boxa-Coxa (mld USD)", fig.show='asis', fig.height=5.6}
+# WYKRESY | porównanie czterech modeli na tej samej skali w każdym panelu.
+# Zachowujemy kolory, panele i oznaczenie walidacji z poprzedniej sekcji.
+
+for (ids in zestawy_paneli) {
+  podzbior <- filter(porownanie_prognoz_boxcox, id_wezla %in% ids)
+  wykres_bc <- ggplot() +
+    tlo_walidacji +
+    granica_walidacji +
+    geom_line(
+      data = filter(obserwacje, id_wezla %in% ids),
+      aes(miesiac, mld_usd),
+      colour = wyglad$kolory$obserwacje,
+      linewidth = wyglad$wykres$grubosc_linii
+    ) +
+    geom_line(
+      data = podzbior,
+      aes(miesiac, prognoza, colour = model, linetype = model,
+          group = model),
+      linewidth = wyglad$wykres$grubosc_linii,
+      alpha = 0.85
+    ) +
+    geom_point(
+      data = podzbior,
+      aes(miesiac, prognoza, colour = model),
+      size = wyglad$wykres$punkty_prognoz
+    ) +
+    panele_szeregow("free_y") +
+    scale_colour_manual(
+      values = kolory_boxcox_prognozy,
+      breaks = names(kolory_boxcox_prognozy),
+      labels = etykiety_boxcox_prognozy
+    ) +
+    scale_linetype_manual(
+      values = linie_boxcox_prognozy,
+      breaks = names(linie_boxcox_prognozy),
+      labels = etykiety_boxcox_prognozy
+    ) +
+    scale_x_date(date_labels = "%Y-%m", breaks = scales::breaks_pretty(n = 4)) +
+    labs(x = NULL, y = "mld USD", colour = NULL, linetype = NULL) +
+    motyw_szeregow
+  print(wykres_bc)
+}
+```
+
+## Ocena dokładności prognoz
+
+Stosujemy cztery miary: **MAE**, **RMSE**, **MASE** i **RMSSE**. Dla dwóch
+ostatnich miar wykorzystujemy sezonową metodę naiwną z opóźnieniem
+$m=12$. Jej mianowniki obliczamy na **oryginalnych danych treningowych**,
+oddzielnie dla każdego węzła:
+\[
+ d_{\mathrm{MASE},i}=\frac{1}{n_i-m}
+ \sum_{t=m+1}^{n_i}|y_{i,t}-y_{i,t-m}|,
+ \qquad
+ d_{\mathrm{RMSSE},i}=\frac{1}{n_i-m}
+ \sum_{t=m+1}^{n_i}(y_{i,t}-y_{i,t-m})^2.
+\]
+Błędy są obliczane dopiero po odwróceniu Boxa-Coxa i odjęciu przesunięcia.
+Niższa wartość miary oznacza większą dokładność na tym samym zbiorze
+walidacyjnym. MAE i RMSE wyrażamy w mld USD, a MASE i RMSSE są bezwymiarowe.
+
+```{r boxcox-prognozy-bledy-dane, include=FALSE}
+# SKALOWANIE | mianowniki MASE / RMSSE ze zbioru treningowego
+# i z sezonowych różnic w oryginalnej skali (nigdy z danych po Boxie-Coxie).
+
+mianowniki_boxcox <- z_panelami(trening) |>
+  arrange(id_wezla, data) |>
+  group_by(id_wezla) |>
+  mutate(roznica_sezonowa = mld_usd - lag(mld_usd, n = okres_sezonowy)) |>
+  summarise(
+    mianownik_mase = mean(abs(roznica_sezonowa), na.rm = TRUE),
+    mianownik_rmsse = mean(roznica_sezonowa^2, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+stopifnot(
+  "Mianowniki MASE / RMSSE muszą być dodatnie i skończone." =
+    all(is.finite(mianowniki_boxcox$mianownik_mase)) &&
+    all(is.finite(mianowniki_boxcox$mianownik_rmsse)) &&
+    all(mianowniki_boxcox$mianownik_mase > 0) &&
+    all(mianowniki_boxcox$mianownik_rmsse > 0)
+)
+
+bledy_boxcox <- porownanie_prognoz_boxcox |>
+  left_join(mianowniki_boxcox, by = "id_wezla") |>
+  mutate(blad = rzeczywiste - prognoza) |>
+  group_by(id_wezla, wezel, model, rodzina, wariant) |>
+  summarise(
+    MAE = mean(abs(blad)),
+    RMSE = sqrt(mean(blad^2)),
+    MASE = mean(abs(blad)) / first(mianownik_mase),
+    RMSSE = sqrt(mean(blad^2) / first(mianownik_rmsse)),
+    .groups = "drop"
+  ) |>
+  arrange(id_wezla, rodzina, wariant)
+
+stopifnot(
+  "Oczekiwano czterech zestawów miar dla każdego węzła." =
+    nrow(bledy_boxcox) == nrow(wezly) * 4L &&
+    all(is.finite(as.matrix(select(
+      bledy_boxcox, MAE, RMSE, MASE, RMSSE
+    ))))
+)
+
+tabela_bledow_boxcox <- function(rodzina_modelu) {
+  bledy_boxcox |>
+    filter(rodzina == rodzina_modelu) |>
+    mutate(
+      Wariant = if_else(wariant == "Box-Cox", "Z Boxem-Coxem", "Bez transformacji")
+    ) |>
+    transmute(
+      Szereg = wezel, Wariant,
+      MAE, RMSE, MASE, RMSSE
+    )
+}
+```
+
+```{r boxcox-prognozy-tabela-ets}
+tabela_praca(
+  dane = tabela_bledow_boxcox("ETS"),
+  podpis = "Dokładność prognoz ETS: bez transformacji i z Boxem-Coxem",
+  miejsca_dz = c(0, 0, 2, 2, 2, 2),
+  wyroznienie = "brak",
+  rozmiar_czcionki = 8.5,
+  zrodlo = "Opracowanie własne na podstawie walidacji; wszystkie błędy w skali oryginalnej."
+)
+```
+
+```{r boxcox-prognozy-tabela-arima}
+tabela_praca(
+  dane = tabela_bledow_boxcox("ARIMA"),
+  podpis = "Dokładność prognoz ARIMA: bez transformacji i z Boxem-Coxem",
+  miejsca_dz = c(0, 0, 2, 2, 2, 2),
+  wyroznienie = "brak",
+  rozmiar_czcionki = 8.5,
+  zrodlo = "Opracowanie własne na podstawie walidacji; wszystkie błędy w skali oryginalnej."
+)
+```
+
+## Porównanie i wnioski
+
+Dla każdego szeregu osobno oceniamy zmianę RMSE względem modelu tej samej
+rodziny, bez transformacji. Wartość ujemna oznacza spadek RMSE po
+zastosowaniu Boxa-Coxa, a dodatnia — jego wzrost. Otrzymane wyniki
+porównujemy z wcześniejszą diagnostyką zmienności.
+
+```{r boxcox-prognozy-podsumowanie-dane, include=FALSE}
+# RÓŻNICE RMSE | nie porównujemy wielkości błędu między różnymi szeregami.
+# Porównujemy wyłącznie dwa warianty tej samej rodziny modeli i tego węzła.
+
+porownanie_rmse_boxcox <- bledy_boxcox |>
+  select(id_wezla, wezel, rodzina, wariant, RMSE) |>
+  tidyr::pivot_wider(names_from = wariant, values_from = RMSE) |>
+  mutate(
+    roznica_rmse = `Box-Cox` - `Bez transformacji`,
+    zmiana_procent = 100 * roznica_rmse / `Bez transformacji`,
+    korzystniejszy = case_when(
+      abs(roznica_rmse) < 1e-8 ~ "Podobne",
+      roznica_rmse < 0 ~ "Z Boxem-Coxem",
+      TRUE ~ "Bez transformacji"
+    )
+  ) |>
+  arrange(id_wezla, rodzina)
+
+podsumowanie_boxcox_tabela <- porownanie_rmse_boxcox |>
+  transmute(
+    Szereg = wezel,
+    Model = rodzina,
+    `RMSE bez` = `Bez transformacji`,
+    `RMSE z BC` = `Box-Cox`,
+    `Różnica RMSE` = roznica_rmse,
+    `Zmiana (%)` = zmiana_procent,
+    Korzystniejszy = korzystniejszy
+  )
+```
+
+```{r boxcox-prognozy-tabela-podsumowanie}
+tabela_praca(
+  dane = podsumowanie_boxcox_tabela,
+  podpis = "Wpływ transformacji Boxa-Coxa na RMSE modeli ETS i ARIMA",
+  miejsca_dz = c(0, 0, 2, 2, 2, 1, 0),
+  wyroznienie = "brak",
+  rozmiar_czcionki = 8.1,
+  zrodlo = "Opracowanie własne na podstawie błędów prognoz w mld USD."
+)
+```
+
+```{r boxcox-prognozy-wnioski, results='asis'}
+# AUTOMATYCZNE WNIOSKI | nie zakładamy rezultatów przed obliczeniem prognoz.
+for (nazwa_modelu in c("ETS", "ARIMA")) {
+  porownanie <- filter(porownanie_rmse_boxcox, rodzina == nazwa_modelu)
+  ile_popraw <- sum(porownanie$roznica_rmse < -1e-8)
+  ile_pogorszen <- sum(porownanie$roznica_rmse > 1e-8)
+  ile_podobnych <- nrow(porownanie) - ile_popraw - ile_pogorszen
+
+  cat(sprintf(
+    paste0(
+      "**%s:** transformacja zmniejszyła RMSE dla %d z %d węzłów, ",
+      "zwiększyła dla %d, a w %d wynik był praktycznie taki sam.\n\n"
+    ),
+    nazwa_modelu, ile_popraw, nrow(porownanie), ile_pogorszen, ile_podobnych
+  ))
+}
+```
+
+Na podstawie tej sekcji można osobno rozważyć wybór transformacji dla
+każdego węzła. Przed użyciem prognoz w metodach uzgadniania hierarchicznego
+należy pamiętać, że gotowe prognozy `prognozy_boxcox_mld` są już wyrażone
+w **mld USD** (a nie w skali Boxa-Coxa). Zgodność sum na różnych poziomach
+hierarchii wymaga osobnego etapu uzgadniania prognoz.
+
+<!--
+Do dalszych etapów:
+- dane_ts, trening i walidacja zachowują klucze hierarchii fabletools.
+- modele_bazowe i prognozy_bazowe zawierają dopasowane modele i rozkłady prognoz.
+- acf_trening zawiera wartości ACF według klucza węzła i opóźnienia.
+- W parametrach YAML można zmienić plik_danych, zrodlo i h_walidacji.
+  Nowy CSV powinien zawierać regularne miesięczne dane w kolumnach
+  data, kod, usd i kategoria. Kolumna grupa jest tworzona w R na podstawie
+  mapa_grup (CSV nie musi jej zawierać). Jeśli plik zawiera sumę, określa ją
+  etykieta_sumy. Zmienna zrodlo pozwala zaktualizować opis pochodzenia.
+-->
+
+
+\newpage
+
+# Uzgadnianie prognoz hierarchicznych — modele jednolite i mieszane
+
+Rozpatrujemy dwie niezależne konfiguracje. **Eksperyment A** wykorzystuje kolejno
+sześć jednolitych rodzin prognoz bazowych: Naive, SNaive, ETS, ARIMA, ETS_BC
+oraz ARIMA_BC. **Eksperyment B** wykorzystuje odrębnie dobrany model dla każdego
+węzła (MIX). Jego wybór odbywa się na **wewnętrznym, 12-miesięcznym fragmencie
+pierwotnego treningu**, nigdy na końcowym zbiorze walidacyjnym. Następnie
+modele są dopasowywane ponownie na całym pierwotnym treningu.
+
+Wszystkie prognozy wejściowe i uzgodnione mają jednostkę **mld USD**.
+Dla ETS_BC i ARIMA_BC stosujemy wcześniej obliczone prognozy średnie
+po odwróceniu Boxa-Coxa, uwzględnieniu przybliżonej korekty obciążenia
+oraz odjęciu przesunięcia. Nie uzgadniamy bezpośrednio prognoz w skali
+transformowanej. Hierarchia i końcowe okresy treningu/walidacji pozostają
+bez zmian.
+
+## Metody Bottom-Up, Top-Down i Middle-Out
+
+Przenosimy metodologię z poprzedniej wersji raportu. Wariant **BU** sumuje
+prognozy siedmiu kategorii do grup i ogółem. Warianty **TD-H** i **MO-H**
+wyznaczają stałe udziały jako stosunki sum historycznych z treningu.
+Warianty **TD-P** i **MO-P** wykorzystują udziały z prognoz dzieci,
+osobno dla każdego miesiąca. TD wychodzi od prognozy ogółem,
+a MO — od prognoz obu grup. W danych finansowych dopuszczamy ujemne
+udziały pochodzące z ujemnych prognoz; jeśli suma wag dla węzła
+jest praktycznie zerowa, wariant P korzysta awaryjnie z udziałów H.
+Takie awaryjne przejście jest jawnie liczone w diagnostyce.
+
+## Rozszerzenie raportu o metody optymalne (OLS, WLS, MinT)
+
+Zgodnie z rozdziałem 10.7 *Forecasting: Principles and Practice (2nd ed.)*
+prognozy uzgodnione wyznaczamy z macierzy sumującej $S$:
+
+$$
+\widetilde{\boldsymbol y}_h = S (S^{\mathsf T}W^{-1}S)^{-1}
+S^{\mathsf T}W^{-1}\widehat{\boldsymbol y}_h.
+$$
+
+Macierz $S$ ma wymiar $10\times7$: reprezentuje 7 kategorii bazowych,
+dwie grupy i sumę ogółem. Porządek węzłów jest wszędzie jednoznacznie
+określany przez `id_wezla`. Porównujemy:
+
+- **OLS**: $W=I$, bez rozróżnienia zmienności błędów;
+- **WLS-Var**: $W=\operatorname{diag}(\widehat W_1)$ z reszt modeli;
+- **WLS-Struct**: $W=\operatorname{diag}(S\boldsymbol 1)$, wagi strukturalne;
+- **MinT-Sample**: pełna empiryczna kowariancja reszt;
+- **MinT-Shrink**: kowariancja z kurczeniem korelacji do zera
+  (estymator Schaefera–Strimmera, `corpcor::cov.shrink()`).
+
+Dla WLS-Var i MinT używamy **wspólnych w czasie reszt jednokrokowych ze
+zbioru treningowego**, wyrażonych w mld USD. Dla modeli Boxa-Coxa
+wartości dopasowane są odwracane do oryginalnej skali (jako przybliżone
+jednokrokowe prognozy medianowe). Jest to uproszczenie estymacji $W_1$,
+ponieważ korekta obciążenia stosowana do prognoz wielokrokowych nie jest
+dostępna w takiej samej postaci dla wartości `.fitted`. Zestaw prognoz
+mieszanych ma własną macierz reszt, zbudowaną z modeli wybranych
+indywidualnie dla węzłów.
+
+Jeżeli empiryczna kowariancja MinT-Sample jest osobliwa, stosujemy
+**jawne, minimalne regularizowanie diagonalne** i raportujemy jego
+wielkość; nie przedstawiamy go jako niezmodyfikowanego estymatora.
+Dla wszystkich metod obowiązuje kontrola spójności hierarchii.
+
+Źródła: [FPP2, rozdz. 10.7](https://otexts.com/fpp2/reconciliation.html),
+[Wickramasuriya i in. (2019)](https://doi.org/10.1080/01621459.2018.1448825),
+[dokumentacja min_trace](https://fabletools.tidyverts.org/reference/min_trace.html).
+
+```{r uzg2-konfiguracja, include=FALSE}
+# ============================================================
+# KONFIGURACJA — metody, metryki, kolejność węzłów, zależności
+# ============================================================
+if (!requireNamespace("corpcor", quietly = TRUE)) {
+  stop("Brakuje pakietu corpcor: install.packages('corpcor').")
+}
+uzg2_metody <- c(
+  "BASE", "BU", "TD-H", "TD-P", "MO-H", "MO-P",
+  "OLS", "WLS-Var", "WLS-Struct", "MinT-Sample", "MinT-Shrink"
+)
+uzg2_rodziny <- c("Naive", "SNaive", "ETS", "ARIMA", "ETS_BC", "ARIMA_BC", "MIX")
+uzg2_tol <- 1e-7
+uzg2_meta <- wezly |>
+  tibble::as_tibble() |>
+  dplyr::transmute(
+    id_wezla, wezel,
+    poziom = as.character(poziom),
+    grupa = as.character(grupa), panel
+  ) |>
+  dplyr::arrange(match(poziom, c("Ogółem", "Grupy", "Kategorie")),
+                 grupa, id_wezla)
+stopifnot(
+  nrow(uzg2_meta) == 10L,
+  sum(uzg2_meta$poziom == "Kategorie") == 7L,
+  !anyDuplicated(uzg2_meta$id_wezla)
+)
+```
+
+```{r uzg2-funkcje-macierze, include=FALSE}
+# ============================================================
+# macierz_sumujaca() — jedna definicja hierarchii dla każdej metody
+# ============================================================
+#' Buduje macierz S dla hierarchii 1 → 2 → 7.
+#' @param meta Dane węzłów z polami id_wezla, poziom i grupa.
+#' @return Macierz o wierszach w kolejności meta i kolumnach kategorii.
+#' @details Nie modyfikuje danych; kontroluje każdą kolumnę S.
+#' @examples macierz_sumujaca(uzg2_meta)
+macierz_sumujaca <- function(meta) {
+  # --- 1. Walidacja -----------------------------------------
+  stopifnot(nrow(meta) == 10L, all(c("poziom", "grupa", "id_wezla") %in% names(meta)))
+  dol <- which(meta$poziom == "Kategorie")
+  gora <- which(meta$poziom == "Ogółem")
+  grupy <- which(meta$poziom == "Grupy")
+  stopifnot(length(dol) == 7L, length(gora) == 1L, length(grupy) == 2L)
+  # --- 2. Macierz i indeksy ---------------------------------
+  S <- matrix(0, nrow(meta), length(dol),
+              dimnames = list(as.character(meta$id_wezla),
+                              as.character(meta$id_wezla[dol])))
+  S[gora, ] <- 1
+  for (j in seq_along(dol)) {
+    S[dol[j], j] <- 1
+    rodzic <- which(meta$poziom == "Grupy" & meta$grupa == meta$grupa[dol[j]])
+    stopifnot(length(rodzic) == 1L)
+    S[rodzic, j] <- 1
+  }
+  # --- 3. Kontrola ------------------------------------------
+  stopifnot(all(colSums(S[grupy, , drop = FALSE]) == 1),
+            identical(unname(S[dol, , drop = FALSE]), unname(diag(length(dol)))))
+  S
+}
+
+#' Oblicza największą niespójność prognoz agregatów.
+#' @param y Wektor 10 prognoz w kolejności meta.
+#' @param S Macierz sumująca.
+#' @param meta Metadane w tej samej kolejności co wiersze S.
+#' @return Największa wartość bezwzględna różnicy sum.
+#' @details Suma kategorii jest sprawdzana względem wszystkich agregatów.
+#' @examples # niespojnosc_hierarchii(y, S, uzg2_meta)
+niespojnosc_hierarchii <- function(y, S, meta) {
+  dol <- which(meta$poziom == "Kategorie")
+  max(abs(as.numeric(S %*% y[dol]) - y))
+}
+
+uzg2_S <- macierz_sumujaca(uzg2_meta)
+uzg2_trening <- z_panelami(trening) |>
+  dplyr::select(id_wezla, data, mld_usd)
+uzg2_walidacja <- z_panelami(walidacja) |>
+  dplyr::select(id_wezla, data, mld_usd)
+
+# Weryfikujemy addytywność faktycznych obserwacji treningowych.
+uzg2_spojnosc_danych <- uzg2_trening |>
+  dplyr::group_by(data) |>
+  dplyr::summarise(
+    niespojnosc = niespojnosc_hierarchii(
+      mld_usd[match(uzg2_meta$id_wezla, id_wezla)], uzg2_S, uzg2_meta
+    ),
+    skala = max(1, max(abs(mld_usd))), .groups = "drop"
+  )
+stopifnot(all(uzg2_spojnosc_danych$niespojnosc <= uzg2_tol * uzg2_spojnosc_danych$skala))
+```
+
+```{r uzg2-funkcje-metody, include=FALSE}
+# ============================================================
+# udzialy_uzgadniania() — H lub P; dopuszczamy udziały ze znakiem
+# ============================================================
+#' Normalizuje wagi rozdziału prognozy rodzica.
+#' @param wartosci Wagi z prognoz (P) lub historii (H).
+#' @param awaryjne Stałe wagi historyczne używane przy sumie bliskiej 0.
+#' @return Lista: udzialy i czy_awaryjne.
+#' @details Nie wymusza nieujemności; zachowuje sumę udziałów równą jeden.
+#' @examples udzialy_uzgadniania(c(2, 1), c(3, 3))
+udzialy_uzgadniania <- function(wartosci, awaryjne) {
+  # --- 1. Walidacja -----------------------------------------
+  stopifnot(length(wartosci) == length(awaryjne),
+            all(is.finite(wartosci)), all(is.finite(awaryjne)))
+  prog <- function(x) 1e-10 * max(1, sum(abs(x)))
+  # --- 2. Procedura awaryjna --------------------------------
+  awaria <- abs(sum(wartosci)) <= prog(wartosci)
+  if (awaria) wartosci <- awaryjne
+  if (abs(sum(wartosci)) <= prog(wartosci)) {
+    stop("Nie da się uzgodnić udziałów: suma wag historycznych bliska zeru.")
+  }
+  # --- 3. Wynik ---------------------------------------------
+  list(udzialy = wartosci / sum(wartosci), czy_awaryjne = as.integer(awaria))
+}
+
+#' Uzgadnia wektor prognoz metodami BU, TD-H/P i MO-H/P.
+#' @param bazowe Wektor prognoz w kolejności meta.
+#' @param historia Sumy obserwacji treningowych w kolejności meta.
+#' @param meta Metadane 10 węzłów.
+#' @param metoda Jedna z metod BU, TD-H, TD-P, MO-H, MO-P.
+#' @return Lista: prognoza i liczba awaryjnych podziałów P.
+#' @details TD-P/MO-P obliczają udziały osobno dla każdej daty.
+#' @examples # uzgodnij_proporcjami(y, historia, uzg2_meta, "BU")
+uzgodnij_proporcjami <- function(bazowe, historia, meta, metoda) {
+  # --- 1. Walidacja -----------------------------------------
+  stopifnot(length(bazowe) == nrow(meta), length(historia) == nrow(meta),
+            all(is.finite(bazowe)), all(is.finite(historia)),
+            metoda %in% c("BU", "TD-H", "TD-P", "MO-H", "MO-P"))
+  gora <- which(meta$poziom == "Ogółem")
+  grupy <- which(meta$poziom == "Grupy")
+  out <- bazowe
+  awaryjne <- 0L
+  # --- 2. Podział od ogółem do grup (TD) ---------------------
+  if (startsWith(metoda, "TD")) {
+    wagi <- if (endsWith(metoda, "H")) historia[grupy] else bazowe[grupy]
+    u <- udzialy_uzgadniania(wagi, historia[grupy])
+    awaryjne <- awaryjne + u$czy_awaryjne
+    out[grupy] <- bazowe[gora] * u$udzialy
+  }
+  # --- 3. Kategorie i sumy (BU/TD/MO) ------------------------
+  for (g in grupy) {
+    dzieci <- which(meta$poziom == "Kategorie" & meta$grupa == meta$grupa[g])
+    stopifnot(length(dzieci) >= 1L)
+    if (metoda == "BU") {
+      out[g] <- sum(bazowe[dzieci])
+    } else {
+      wagi <- if (endsWith(metoda, "H")) historia[dzieci] else bazowe[dzieci]
+      u <- udzialy_uzgadniania(wagi, historia[dzieci])
+      awaryjne <- awaryjne + u$czy_awaryjne
+      out[dzieci] <- out[g] * u$udzialy
+    }
+  }
+  out[gora] <- sum(out[grupy])
+  # --- 4. Wynik ---------------------------------------------
+  list(prognoza = as.numeric(out), awaryjne = awaryjne)
+}
+
+#' Uzgadnia prognozy poprzez projekcję MinT z zadaną macierzą W.
+#' @param y Wektor prognoz wszystkich węzłów w kolejności S.
+#' @param S Macierz 10x7.
+#' @param W Macierz wag, symetryczna dodatnio określona.
+#' @return Wektor uzgodnionych prognoz w oryginalnej skali.
+#' @details Implementuje równanie (10.8) FPP2; rozwiązuje układy liniowe.
+#' @examples # projekcja_mint(y, uzg2_S, diag(10))
+projekcja_mint <- function(y, S, W) {
+  # --- 1. Kontrola ------------------------------------------
+  stopifnot(length(y) == nrow(S), all(is.finite(y)),
+            nrow(W) == nrow(S), ncol(W) == nrow(S),
+            all(is.finite(W)))
+  # --- 2. Algebra bez jawnego wyznaczania macierzy odwrotnej --
+  WS <- solve(W, S)
+  G <- solve(crossprod(S, WS), t(WS))
+  as.numeric(S %*% G %*% y)
+}
+
+#' Szacuje macierze W dla OLS, WLS i MinT.
+#' @param E Macierz reszt: wiersze=daty, kolumny=węzły w kolejności S.
+#' @param S Macierz sumująca.
+#' @return Lista macierzy oraz wielkość korekty ridge (tylko Sample).
+#' @details Wariant Sample regularizujemy wyłącznie przy osobliwości.
+#' @examples # macierze_wag(E, uzg2_S)
+macierze_wag <- function(E, S) {
+  # --- 1. Walidacja -----------------------------------------
+  stopifnot(is.matrix(E), ncol(E) == nrow(S), nrow(E) >= ncol(E) + 3L,
+            all(is.finite(E)))
+  W1 <- stats::cov(E)
+  wariancje <- diag(W1)
+  if (any(!is.finite(wariancje)) || any(wariancje <= 0)) {
+    stop("WLS/MinT: zerowa lub niepoprawna wariancja reszt w co najmniej jednym węźle.")
+  }
+  # --- 2. Sample: tylko konieczna stabilizacja numeryczna -----
+  ev <- eigen(W1, symmetric = TRUE, only.values = TRUE)$values
+  eps <- max(wariancje) * 1e-8
+  ridge <- if (min(ev) < eps) eps - min(ev) else 0
+  W_sample <- W1 + diag(ridge, nrow(W1))
+  # --- 3. Shrinkage do macierzy diagonalnej ------------------
+  W_shrink <- corpcor::cov.shrink(E, lambda.var = 0, verbose = FALSE)
+  # --- 4. Wszystkie warianty --------------------------------
+  W <- list(
+    OLS = diag(nrow(S)),
+    `WLS-Var` = diag(wariancje),
+    `WLS-Struct` = diag(rowSums(S)),
+    `MinT-Sample` = W_sample,
+    `MinT-Shrink` = W_shrink
+  )
+  stopifnot(all(vapply(W, function(x) min(eigen(x, symmetric = TRUE,
+                            only.values = TRUE)$values) > 0, logical(1))))
+  list(wagi = W, ridge = ridge, n_reszt = nrow(E))
+}
+```
+
+```{r uzg2-prognozy-wejsciowe, include=FALSE}
+# ============================================================
+# PROGNOZY WEJŚCIOWE — sześć rodzin, jedna skala mld USD
+# ============================================================
+uzg2_base <- z_panelami(prognozy_bazowe) |>
+  dplyr::transmute(id_wezla, data, model = as.character(.model), prognoza = .mean)
+uzg2_bc <- prognozy_boxcox_mld |>
+  dplyr::transmute(id_wezla, data, model, prognoza)
+uzg2_jednolite <- dplyr::bind_rows(uzg2_base, uzg2_bc)
+stopifnot(
+  !anyDuplicated(uzg2_jednolite[c("id_wezla", "data", "model")]),
+  nrow(uzg2_jednolite) == nrow(walidacja) * 6L,
+  setequal(unique(uzg2_jednolite$model), uzg2_rodziny[1:6]),
+  all(is.finite(uzg2_jednolite$prognoza))
+)
+
+# Historyczne sumy dla udziałów H: tylko pierwotny trening.
+uzg2_suma <- uzg2_trening |>
+  dplyr::group_by(id_wezla) |>
+  dplyr::summarise(suma = sum(mld_usd), .groups = "drop")
+uzg2_hist <- uzg2_suma$suma[match(uzg2_meta$id_wezla, uzg2_suma$id_wezla)]
+stopifnot(all(is.finite(uzg2_hist)),
+          niespojnosc_hierarchii(uzg2_hist, uzg2_S, uzg2_meta) <=
+            uzg2_tol * max(1, max(abs(uzg2_hist))))
+```
+
+```{r uzg2-reszty-szesc-modeli, include=FALSE}
+# ============================================================
+# RESZTY JEDNOKROKOWE (mld USD) — wyłącznie dane treningowe
+# ============================================================
+# augment() zwraca .fitted w skali odpowiedzi modelu.
+uzg2_reszty_zwykle <- z_panelami(fabletools::augment(modele_bazowe)) |>
+  dplyr::transmute(
+    id_wezla, data, model = as.character(.model),
+    blad = mld_usd - .fitted
+  )
+
+# Dla Boxa-Coxa .fitted jest w skali transformowanej.
+# Odtwarzamy wartości w mld USD, tak samo dla wszystkich węzłów.
+uzg2_reszty_bc <- z_panelami(fabletools::augment(modele_boxcox)) |>
+  dplyr::left_join(
+    dplyr::select(parametry_boxcox, id_wezla, lambda, przesuniecie),
+    by = "id_wezla"
+  ) |>
+  dplyr::group_by(id_wezla, .model) |>
+  dplyr::mutate(
+    dopasowane_mld = fabletools::inv_box_cox(.fitted, dplyr::first(lambda)) -
+      dplyr::first(przesuniecie)
+  ) |>
+  dplyr::ungroup() |>
+  dplyr::left_join(uzg2_trening, by = c("id_wezla", "data")) |>
+  dplyr::transmute(
+    id_wezla, data, model = as.character(.model),
+    blad = mld_usd - dopasowane_mld
+  )
+uzg2_reszty <- dplyr::bind_rows(uzg2_reszty_zwykle, uzg2_reszty_bc)
+
+#' Przygotowuje kompletną macierz reszt jednego modelu (lub MIX).
+#' @param model Nazwa modelu bazowego.
+#' @param wybrane Opcjonalna tabela id_wezla/model dla modeli mieszanych.
+#' @return Macierz z datami w atrybucie i kolumnami w kolejności uzg2_meta.
+#' @details Początkowe NA (np. SNaive) są pomijane wspólnie dla 10 węzłów.
+#' @examples # macierz_reszt("ETS")
+macierz_reszt <- function(model = NULL, wybrane = NULL) {
+  # --- 1. Wybór reszt ---------------------------------------
+  if (is.null(wybrane)) {
+    stopifnot(length(model) == 1L, model %in% uzg2_rodziny[1:6])
+    d <- dplyr::filter(uzg2_reszty, .data$model == .env$model)
+  } else {
+    stopifnot(nrow(wybrane) == nrow(uzg2_meta),
+              !anyDuplicated(wybrane$id_wezla))
+    d <- dplyr::inner_join(uzg2_reszty, wybrane,
+                           by = c("id_wezla", "model"))
+  }
+  # --- 2. Jedna obserwacja na miesiąc i węzeł --------------
+  stopifnot(!anyDuplicated(d[c("data", "id_wezla")]))
+  wide <- d |>
+    dplyr::mutate(kolumna = paste0("id_", id_wezla)) |>
+    dplyr::select(data, kolumna, blad) |>
+    tidyr::pivot_wider(names_from = kolumna, values_from = blad) |>
+    dplyr::arrange(data)
+  kolumny <- paste0("id_", uzg2_meta$id_wezla)
+  stopifnot(all(kolumny %in% names(wide)))
+  E <- as.matrix(wide[, kolumny, drop = FALSE])
+  poprawne <- stats::complete.cases(E) & apply(E, 1, function(x) all(is.finite(x)))
+  E <- E[poprawne, , drop = FALSE]
+  if (nrow(E) < ncol(E) + 3L) stop("Za mało kompletnych reszt do estymacji MinT.")
+  E
+}
+```
+
+## Eksperyment B — wybór modeli bez przecieku z walidacji
+
+W pierwotnym treningu odkładamy ostatnie `r h_walidacji` miesięcy do
+**wyboru modeli**. Modele i parametry Boxa-Coxa są wtedy dopasowywane
+wyłącznie na wcześniejszych danych. Spośród sześciu rodzin dla każdego
+węzła wybieramy najniższe RMSE w walidacji wewnętrznej; przy remisie
+stosujemy stałą kolejność rodzin. Końcowe prognozy pochodzą z modeli
+już dopasowanych na **całym pierwotnym treningu**, a zewnętrzna walidacja
+nie wpływa na decyzję o wyborze modelu.
+
+```{r uzg2-wybor-wewnetrzny, include=FALSE}
+# ============================================================
+# CHRONOLOGICZNA WALIDACJA WEWNĘTRZNA — wybór per węzeł
+# ============================================================
+uzg2_daty_wew <- tail(daty_trening, h_walidacji)
+uzg2_daty_wew_tr <- head(daty_trening, -h_walidacji)
+if (length(uzg2_daty_wew_tr) < 3L * okres_sezonowy) {
+  stop("Za krótki trening wewnętrzny — potrzebne co najmniej 3 cykle roczne.")
+}
+uzg2_wew_tr <- dplyr::filter(trening, data %in% uzg2_daty_wew_tr)
+uzg2_wew_val <- dplyr::filter(trening, data %in% uzg2_daty_wew)
+
+# 1. Naive/SNaive/ETS/ARIMA na treningu wewnętrznym.
+uzg2_wew_modele <- uzg2_wew_tr |>
+  fabletools::model(
+    Naive = fable::NAIVE(mld_usd),
+    SNaive = fable::SNAIVE(mld_usd ~ lag(okres_sezonowy)),
+    ETS = fable::ETS(mld_usd),
+    ARIMA = fable::ARIMA(mld_usd, approximation = FALSE),
+    .safely = FALSE
+  )
+uzg2_wew_fc <- z_panelami(fabletools::forecast(
+  uzg2_wew_modele, new_data = dplyr::select(uzg2_wew_val, -mld_usd)
+)) |>
+  dplyr::transmute(id_wezla, data, model = as.character(.model), prognoza = .mean)
+
+# 2. Ponowne, niezależne wyznaczenie c i lambda WYŁĄCZNIE w oknie wewnętrznym.
+uzg2_wew_param <- z_panelami(uzg2_wew_tr) |>
+  dplyr::group_by(id_wezla) |>
+  dplyr::summarise(minimum = min(mld_usd), .groups = "drop") |>
+  dplyr::mutate(przesuniecie = pmax(0, minimum_boxcox - minimum))
+uzg2_wew_przes <- z_panelami(uzg2_wew_tr) |>
+  dplyr::left_join(
+    dplyr::select(uzg2_wew_param, id_wezla, przesuniecie),
+    by = "id_wezla"
+  ) |>
+  dplyr::arrange(id_wezla, data) |>
+  dplyr::mutate(przesunieta = mld_usd + przesuniecie)
+uzg2_wew_lambda <- uzg2_wew_przes |>
+  dplyr::group_by(id_wezla) |>
+  dplyr::summarise(
+    lambda = unname(feasts::guerrero(
+      przesunieta, .period = okres_sezonowy, lower = -0.9, upper = 2
+    )),
+    .groups = "drop"
+  )
+uzg2_wew_param <- dplyr::left_join(uzg2_wew_param, uzg2_wew_lambda, by = "id_wezla")
+stopifnot(all(is.finite(uzg2_wew_param$lambda)))
+uzg2_wew_bc <- uzg2_wew_przes |>
+  dplyr::left_join(dplyr::select(uzg2_wew_param, id_wezla, lambda), by = "id_wezla") |>
+  dplyr::group_by(id_wezla) |>
+  dplyr::mutate(wartosc_boxcox = fabletools::box_cox(przesunieta, dplyr::first(lambda))) |>
+  dplyr::ungroup() |>
+  dplyr::select(data, grupa, kategoria, wartosc_boxcox) |>
+  tsibble::as_tsibble(index = data, key = c(grupa, kategoria))
+uzg2_wew_modele_bc <- uzg2_wew_bc |>
+  fabletools::model(
+    ETS_BC = fable::ETS(wartosc_boxcox),
+    ARIMA_BC = fable::ARIMA(wartosc_boxcox, approximation = FALSE),
+    .safely = FALSE
+  )
+uzg2_wew_fc_bc <- z_panelami(fabletools::forecast(
+  uzg2_wew_modele_bc, new_data = dplyr::select(uzg2_wew_val, -mld_usd)
+)) |>
+  dplyr::left_join(
+    dplyr::select(uzg2_wew_param, id_wezla, lambda, przesuniecie),
+    by = "id_wezla"
+  ) |>
+  dplyr::group_by(id_wezla, .model) |>
+  dplyr::mutate(
+    prognoza = srednia_odwrocona_boxcox(
+      .mean, distributional::variance(wartosc_boxcox), dplyr::first(lambda)
+    ) - dplyr::first(przesuniecie)
+  ) |>
+  dplyr::ungroup() |>
+  dplyr::transmute(id_wezla, data, model = as.character(.model), prognoza)
+
+# 3. Wybór minimum RMSE bez dostępu do końcowej walidacji.
+uzg2_wew_prog <- dplyr::bind_rows(uzg2_wew_fc, uzg2_wew_fc_bc)
+uzg2_wew_obs <- z_panelami(uzg2_wew_val) |>
+  dplyr::select(id_wezla, data, rzeczywiste = mld_usd)
+stopifnot(!anyDuplicated(uzg2_wew_prog[c("id_wezla", "data", "model")]),
+          nrow(uzg2_wew_prog) == nrow(uzg2_wew_val) * 6L,
+          all(is.finite(uzg2_wew_prog$prognoza)))
+uzg2_wew_ocena <- uzg2_wew_prog |>
+  dplyr::left_join(uzg2_wew_obs, by = c("id_wezla", "data")) |>
+  dplyr::group_by(id_wezla, model) |>
+  dplyr::summarise(RMSE = sqrt(mean((rzeczywiste - prognoza)^2)),
+                   .groups = "drop") |>
+  dplyr::mutate(porzadek = match(model, uzg2_rodziny)) |>
+  dplyr::arrange(id_wezla, RMSE, porzadek)
+uzg2_wybrane <- uzg2_wew_ocena |>
+  dplyr::group_by(id_wezla) |>
+  dplyr::slice_head(n = 1) |>
+  dplyr::ungroup() |>
+  dplyr::select(id_wezla, model, RMSE_wewnetrzny = RMSE)
+stopifnot(nrow(uzg2_wybrane) == 10L, !anyDuplicated(uzg2_wybrane$id_wezla))
+
+# 4. Z pełnego treningu wykorzystujemy już dopasowane modele.
+uzg2_mix <- uzg2_jednolite |>
+  dplyr::inner_join(dplyr::select(uzg2_wybrane, id_wezla, model),
+                    by = c("id_wezla", "model")) |>
+  dplyr::mutate(model = "MIX")
+stopifnot(nrow(uzg2_mix) == nrow(walidacja))
+uzg2_prognozy_wszystkie <- dplyr::bind_rows(uzg2_jednolite, uzg2_mix)
+```
+
+```{r uzg2-wybor-tabela}
+uzg2_wybrane |>
+  dplyr::left_join(dplyr::select(uzg2_meta, id_wezla, wezel), by = "id_wezla") |>
+  dplyr::transmute(Szereg = wezel, `Wybrany model` = model,
+                   `RMSE wewnętrzne` = RMSE_wewnetrzny) |>
+  tabela_praca(
+    podpis = "Modele wybrane osobno dla węzłów na walidacji wewnętrznej",
+    miejsca_dz = 2, wyroznienie = "brak",
+    zrodlo = "Opracowanie własne. Wybór bez użycia końcowego zbioru walidacyjnego."
+  )
+```
+
+## Uzgadnianie i weryfikacja macierzy
+
+Prognozy obu eksperymentów przechodzą przez **ten sam** zestaw metod i
+macierzy sumujących. Macierze wag OLS/WLS/MinT są wyznaczane osobno dla
+każdej rodziny prognoz, na podstawie zgodnych czasowo reszt ze zbioru
+treningowego; dla MIX łączymy reszty odpowiadające indywidualnie
+wybranym modelom. Wysokość prognoz nie jest ograniczana do wartości
+dodatnich, ponieważ dochody niektórych kategorii mogą być ujemne.
+
+```{r uzg2-obliczenia, include=FALSE}
+# ============================================================
+# UZGADNIANIE — sześć modeli jednolitych + MIX, 11 wariantów
+# ============================================================
+uzg2_wagi <- list()
+uzg2_diagnostyka_wag <- list()
+for (rodzina in uzg2_rodziny) {
+  E <- if (rodzina == "MIX") {
+    macierz_reszt(wybrane = dplyr::select(uzg2_wybrane, id_wezla, model))
+  } else {
+    macierz_reszt(model = rodzina)
+  }
+  wynik <- macierze_wag(E, uzg2_S)
+  uzg2_wagi[[rodzina]] <- wynik$wagi
+  uzg2_diagnostyka_wag[[rodzina]] <- tibble::tibble(
+    Rodzina = rodzina, `Liczba reszt` = wynik$n_reszt,
+    `Ridge Sample` = wynik$ridge
+  )
+}
+uzg2_diagnostyka_wag <- dplyr::bind_rows(uzg2_diagnostyka_wag)
+
+uzg2_wyniki <- list()
+uzg2_k <- 0L
+for (rodzina in uzg2_rodziny) {
+  for (numer_miesiaca in seq_along(daty_walidacji)) {
+    dzien <- daty_walidacji[numer_miesiaca]
+    fragment <- dplyr::filter(uzg2_prognozy_wszystkie,
+                              model == rodzina, data == dzien)
+    stopifnot(nrow(fragment) == nrow(uzg2_meta))
+    y <- fragment$prognoza[match(uzg2_meta$id_wezla, fragment$id_wezla)]
+    stopifnot(all(is.finite(y)))
+    for (metoda in uzg2_metody) {
+      awaryjne <- 0L
+      if (metoda == "BASE") {
+        wynik <- y
+      } else if (metoda %in% c("BU", "TD-H", "TD-P", "MO-H", "MO-P")) {
+        r <- uzgodnij_proporcjami(y, uzg2_hist, uzg2_meta, metoda)
+        wynik <- r$prognoza
+        awaryjne <- r$awaryjne
+      } else {
+        wynik <- projekcja_mint(y, uzg2_S, uzg2_wagi[[rodzina]][[metoda]])
+      }
+      uzg2_k <- uzg2_k + 1L
+      uzg2_wyniki[[uzg2_k]] <- tibble::tibble(
+        id_wezla = uzg2_meta$id_wezla,
+        data = dzien, rodzina = rodzina, metoda = metoda,
+        prognoza = wynik, awaryjne_podzialy = awaryjne
+      )
+    }
+  }
+}
+uzg2_prognozy <- dplyr::bind_rows(uzg2_wyniki)
+stopifnot(
+  nrow(uzg2_prognozy) == nrow(walidacja) * length(uzg2_rodziny) * length(uzg2_metody),
+  !anyDuplicated(uzg2_prognozy[c("id_wezla", "data", "rodzina", "metoda")]),
+  all(is.finite(uzg2_prognozy$prognoza))
+)
+
+# Spójność: 7 kategorii musi sumować się do agregatów przy każdej dacie.
+uzg2_kontrola <- uzg2_prognozy |>
+  dplyr::group_by(rodzina, metoda, data) |>
+  dplyr::summarise(
+    max_rozbieznosc = niespojnosc_hierarchii(
+      prognoza[match(uzg2_meta$id_wezla, id_wezla)], uzg2_S, uzg2_meta
+    ),
+    skala = max(1, max(abs(prognoza))),
+    awaryjne = max(awaryjne_podzialy), .groups = "drop"
+  ) |>
+  dplyr::mutate(spojne = max_rozbieznosc <= uzg2_tol * skala)
+stopifnot(all(uzg2_kontrola$spojne[uzg2_kontrola$metoda != "BASE"]))
+```
+
+```{r uzg2-diagnostyka-tabela}
+tabela_praca(
+  dane = uzg2_diagnostyka_wag,
+  podpis = "Liczba kompletnych reszt i regularizacja macierzy MinT-Sample",
+  miejsca_dz = c(0, 0, 8), wyroznienie = "brak",
+  zrodlo = "Opracowanie własne. Ridge = 0 oznacza brak korekty macierzy."
+)
+```
+
+```{r uzg2-spojnosc-tabela}
+uzg2_kontrola |>
+  dplyr::filter(metoda != "BASE") |>
+  dplyr::group_by(rodzina) |>
+  dplyr::summarise(
+    `Maks. rozbieżność (mld USD)` = max(max_rozbieznosc),
+    `Awaryjne podziały P` = sum(awaryjne),
+    .groups = "drop"
+  ) |>
+  dplyr::rename(Rodzina = rodzina) |>
+  tabela_praca(
+    podpis = "Kontrola spójności wszystkich metod w poszczególnych rodzinach",
+    miejsca_dz = c(0, 8, 0), wyroznienie = "brak", rozmiar_czcionki = 9,
+    zrodlo = "Opracowanie własne. Obejmuje BU, TD, MO, OLS, WLS i MinT; każda prognoza została zweryfikowana."
+  )
+```
+
+## Dokładność prognoz przed uzgadnianiem i po uzgadnianiu
+
+Miary **MAE**, **RMSE**, **MASE** i **RMSSE** obliczamy na identycznym
+zewnętrznym okresie walidacji, na oryginalnej skali mld USD.
+Do skalowania MASE/RMSSE wykorzystujemy istniejące mianowniki ze
+zbioru treningowego, obliczone z sezonowym opóźnieniem 12 miesięcy.
+Zmiana procentowa jest liczona **w obrębie tej samej rodziny** względem
+prognozy BASE. Ujemna zmiana oznacza mniejszy błąd.
+
+```{r uzg2-metryki-dane, include=FALSE}
+# ============================================================
+# METRYKI — porównanie na wspólnym zewnętrznym zbiorze walidacyjnym
+# ============================================================
+uzg2_miary <- uzg2_prognozy |>
+  dplyr::left_join(uzg2_walidacja, by = c("id_wezla", "data")) |>
+  dplyr::left_join(mianowniki_boxcox, by = "id_wezla") |>
+  dplyr::mutate(blad = mld_usd - prognoza) |>
+  dplyr::group_by(id_wezla, rodzina, metoda) |>
+  dplyr::summarise(
+    MAE = mean(abs(blad)), RMSE = sqrt(mean(blad^2)),
+    MASE = mean(abs(blad)) / dplyr::first(mianownik_mase),
+    RMSSE = sqrt(mean(blad^2) / dplyr::first(mianownik_rmsse)),
+    .groups = "drop"
+  ) |>
+  dplyr::left_join(dplyr::select(uzg2_meta, id_wezla, poziom, wezel),
+                   by = "id_wezla")
+stopifnot(nrow(uzg2_miary) == nrow(uzg2_meta) * length(uzg2_rodziny) * length(uzg2_metody),
+          all(is.finite(as.matrix(dplyr::select(uzg2_miary, MAE, RMSE, MASE, RMSSE)))))
+
+# Średnie po 10 węzłach to miary opisowe; nie nazywamy ich błędem ogółem.
+uzg2_podsumowanie <- uzg2_miary |>
+  dplyr::group_by(rodzina, metoda) |>
+  dplyr::summarise(
+    MASE = mean(MASE), RMSSE = mean(RMSSE),
+    `Średnie MAE` = mean(MAE), `Średnie RMSE` = mean(RMSE),
+    .groups = "drop"
+  )
+uzg2_baza <- uzg2_podsumowanie |>
+  dplyr::filter(metoda == "BASE") |>
+  dplyr::select(rodzina, MASE_baza = MASE, RMSSE_baza = RMSSE)
+uzg2_podsumowanie <- uzg2_podsumowanie |>
+  dplyr::left_join(uzg2_baza, by = "rodzina") |>
+  dplyr::mutate(
+    `Zmiana MASE (%)` = 100 * (MASE / MASE_baza - 1),
+    `Zmiana RMSSE (%)` = 100 * (RMSSE / RMSSE_baza - 1)
+  )
+
+# Zachowujemy osobno rzeczywiste miary dla każdego węzła.
+uzg2_miary_wezel <- uzg2_miary |>
+  dplyr::select(id_wezla, wezel, rodzina, metoda, MAE, RMSE, MASE, RMSSE)
+```
+
+### Eksperyment A — jednolite modele bazowe
+
+W poniższych dwóch tabelach prezentujemy **najniższe średnie MASE w każdej
+rodzinie modeli**, oddzielnie wśród metod klasycznych i optymalnych.
+Dobór wierszy służy opisaniu wyników końcowej walidacji, a **nie** do
+wyboru modeli używanych w eksperymencie B. Pełne zestawienie wyników
+wszystkich konfiguracji pozostaje w obiekcie `uzg2_podsumowanie`.
+
+```{r uzg2-a-metody-klasyczne}
+uzg2_podsumowanie |>
+  dplyr::filter(rodzina != "MIX", metoda %in% uzg2_metody[2:6]) |>
+  dplyr::group_by(rodzina) |>
+  dplyr::arrange(MASE, RMSSE, .by_group = TRUE) |>
+  dplyr::slice_head(n = 1) |>
+  dplyr::ungroup() |>
+  dplyr::transmute(Model = rodzina, `Najlepsza BU/TD/MO` = metoda,
+                   MASE, RMSSE, `Zmiana MASE (%)`, `Zmiana RMSSE (%)`) |>
+  tabela_praca(
+    podpis = "Eksperyment A: najniższy błąd wśród BU, TD i MO dla każdej rodziny",
+    miejsca_dz = 3, wyroznienie = "brak", rozmiar_czcionki = 8.5,
+    zrodlo = "Opracowanie własne. Wybór opisowy według średniej MASE z 10 węzłów."
+  )
+```
+
+```{r uzg2-a-metody-optymalne}
+uzg2_podsumowanie |>
+  dplyr::filter(rodzina != "MIX", metoda %in% uzg2_metody[7:11]) |>
+  dplyr::group_by(rodzina) |>
+  dplyr::arrange(MASE, RMSSE, .by_group = TRUE) |>
+  dplyr::slice_head(n = 1) |>
+  dplyr::ungroup() |>
+  dplyr::transmute(Model = rodzina, `Najlepsza OLS/WLS/MinT` = metoda,
+                   MASE, RMSSE, `Zmiana MASE (%)`, `Zmiana RMSSE (%)`) |>
+  tabela_praca(
+    podpis = "Eksperyment A: najniższy błąd wśród OLS, WLS i MinT dla każdej rodziny",
+    miejsca_dz = 3, wyroznienie = "brak", rozmiar_czcionki = 8.5,
+    zrodlo = "Opracowanie własne. Wybór opisowy według średniej MASE z 10 węzłów."
+  )
+```
+
+### Eksperyment B — najlepiej dobrany model każdego węzła
+
+```{r uzg2-b-tabela}
+tabela_praca(
+  dane = uzg2_podsumowanie |>
+    dplyr::filter(rodzina == "MIX") |>
+    dplyr::transmute(Metoda = metoda, MASE, RMSSE,
+                     `Zmiana MASE (%)`, `Zmiana RMSSE (%)`),
+  podpis = "Eksperyment B: uzgadnianie mieszanych prognoz bazowych",
+  miejsca_dz = 3, wyroznienie = "brak",
+  zrodlo = "Opracowanie własne. Wybór modeli na walidacji wewnętrznej; ocena na zewnętrznej."
+)
+```
+
+```{r uzg2-b-wyniki-wezly}
+tabela_praca(
+  dane = uzg2_miary_wezel |>
+    dplyr::filter(rodzina == "MIX", metoda %in% c("BASE", "MinT-Shrink")) |>
+    dplyr::transmute(Szereg = wezel, Metoda = metoda, MAE, RMSE, MASE, RMSSE),
+  podpis = "Eksperyment B: błędy poszczególnych węzłów przed i po MinT-Shrink",
+  miejsca_dz = 2, wyroznienie = "brak", rozmiar_czcionki = 8,
+  zrodlo = "Opracowanie własne. Wartości na skali mld USD; MASE/RMSSE bezwymiarowe."
+)
+```
+
+## Wizualizacje prognoz uzgodnionych
+
+Na wykresach prezentujemy prognozy w skali **mld USD**, nie w skali
+Boxa-Coxa. Dla czytelności porównujemy wybrane metody, natomiast
+tabele błędów obejmują wszystkie uzgodnienia.
+
+```{r uzg2-funkcja-wykres, include=FALSE}
+# ============================================================
+# wykres_uzgodnien() — wspólny styl ggplot dla metod uzgadniania
+# ============================================================
+#' Porównanie prognoz wybranych metod na jednym wykresie.
+#' @param rodzina Model wejściowy, np. ETS_BC lub MIX.
+#' @param metody Wektor nazw metod uzgadniania.
+#' @param ids Identyfikatory węzłów, zgodne z uzg2_meta.
+#' @return Obiekt ggplot; bez renderowania ani zapisu plików.
+#' @details Każdy węzeł ma oś Y w mld USD, niezależną od innych węzłów.
+#' @examples # wykres_uzgodnien("MIX", c("BASE", "BU"), uzg2_meta$id_wezla[1])
+wykres_uzgodnien <- function(rodzina, metody, ids) {
+  # --- 1. Walidacja -----------------------------------------
+  stopifnot(length(rodzina) == 1L, rodzina %in% uzg2_rodziny,
+            length(ids) > 0L, all(ids %in% uzg2_meta$id_wezla),
+            length(metody) > 0L, all(metody %in% uzg2_metody))
+  # --- 2. Dane do rysunku -----------------------------------
+  d <- uzg2_prognozy |>
+    dplyr::filter(.data$rodzina == .env$rodzina, metoda %in% metody,
+                  id_wezla %in% ids) |>
+    dplyr::left_join(dplyr::select(uzg2_meta, id_wezla, wezel), by = "id_wezla") |>
+    dplyr::mutate(miesiac = as.Date(data),
+                  wezel = factor(wezel, levels = uzg2_meta$wezel),
+                  metoda = factor(metoda, levels = metody))
+  rzeczywiste <- uzg2_walidacja |>
+    dplyr::filter(id_wezla %in% ids) |>
+    dplyr::left_join(dplyr::select(uzg2_meta, id_wezla, wezel), by = "id_wezla") |>
+    dplyr::mutate(miesiac = as.Date(data),
+                  wezel = factor(wezel, levels = uzg2_meta$wezel))
+  # --- 3. Rysunek -------------------------------------------
+  barwy <- c("BASE" = "#25374A", "BU" = "#007A60",
+             "TD-P" = "#D97724", "MO-P" = "#85388F",
+             "OLS" = "#0067A5", "WLS-Var" = "#B35B00",
+             "MinT-Shrink" = "#8C2D19")
+  typy <- c("BASE" = "solid", "BU" = "dashed", "TD-P" = "dotdash",
+            "MO-P" = "longdash", "OLS" = "twodash", "WLS-Var" = "dotted",
+            "MinT-Shrink" = "solid")
+  ggplot2::ggplot(d, ggplot2::aes(x = miesiac, y = prognoza,
+                                  colour = metoda, linetype = metoda)) +
+    ggplot2::geom_line(linewidth = 0.85, alpha = 0.85) +
+    ggplot2::geom_point(
+      data = rzeczywiste,
+      ggplot2::aes(x = miesiac, y = mld_usd), inherit.aes = FALSE,
+      colour = wyglad$kolory$obserwacje, size = 1.35
+    ) +
+    ggplot2::facet_wrap(~wezel, scales = "free_y", ncol = min(2L, length(ids))) +
+    ggplot2::scale_colour_manual(values = barwy, breaks = metody) +
+    ggplot2::scale_linetype_manual(values = typy, breaks = metody) +
+    ggplot2::scale_x_date(date_breaks = "3 months", date_labels = "%Y-%m") +
+    ggplot2::labs(x = NULL, y = "mld USD", colour = "Metoda", linetype = "Metoda") +
+    motyw_szeregow +
+    ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 45, hjust = 1),
+                   legend.position = wyglad$wykres$pozycja_legendy)
+}
+```
+
+```{r uzg2-wykres-mix-ogolem, results='asis'}
+renderuj_rysunki_pracy(
+  wykresy = list(wykres_uzgodnien(
+    "MIX", c("BASE", "BU", "TD-P", "MO-P", "MinT-Shrink"),
+    uzg2_meta$id_wezla[uzg2_meta$poziom == "Ogółem"])),
+  podpis = "Eksperyment B: dochody ogółem — prognozy bazowe i uzgodnione",
+  zrodlo = "Opracowanie własne. Punkty: obserwacje; linie: prognozy w mld USD.",
+  szerokosc = 7, wysokosc = 3.6
+)
+```
+
+```{r uzg2-wykres-mix-grupy, results='asis'}
+renderuj_rysunki_pracy(
+  wykresy = list(wykres_uzgodnien(
+    "MIX", c("BASE", "BU", "TD-P", "MO-P", "MinT-Shrink"),
+    uzg2_meta$id_wezla[uzg2_meta$poziom == "Grupy"])),
+  podpis = "Eksperyment B: obie grupy — prognozy przed i po uzgodnieniu",
+  zrodlo = "Opracowanie własne. Prognozy w mld USD, te same miesiące walidacji.",
+  szerokosc = 7, wysokosc = 3.9
+)
+```
+
+```{r uzg2-wykres-mix-kat1, results='asis'}
+renderuj_rysunki_pracy(
+  wykresy = list(wykres_uzgodnien(
+    "MIX", c("BASE", "BU", "TD-P", "MO-P", "MinT-Shrink"),
+    uzg2_meta$id_wezla[uzg2_meta$poziom == "Kategorie" &
+                            uzg2_meta$grupa == "Grupa 1"])),
+  podpis = "Eksperyment B: kategorie Grupy 1 — metody uzgadniania",
+  zrodlo = "Opracowanie własne. Wartości w mld USD.",
+  szerokosc = 7, wysokosc = 5.2
+)
+```
+
+```{r uzg2-wykres-mix-kat2, results='asis'}
+renderuj_rysunki_pracy(
+  wykresy = list(wykres_uzgodnien(
+    "MIX", c("BASE", "BU", "TD-P", "MO-P", "MinT-Shrink"),
+    uzg2_meta$id_wezla[uzg2_meta$poziom == "Kategorie" &
+                            uzg2_meta$grupa == "Grupa 2"])),
+  podpis = "Eksperyment B: kategorie Grupy 2 — metody uzgadniania",
+  zrodlo = "Opracowanie własne. Wartości w mld USD.",
+  szerokosc = 7, wysokosc = 5.3
+)
+```
+
+## Podsumowanie eksperymentów
+
+Spójność prognoz oznacza zgodność sum, ale **nie gwarantuje poprawy
+ich dokładności**. Następujące wnioski są generowane automatycznie z
+wyników, po obliczeniu błędów, a nie zakładane z góry.
+
+```{r uzg2-wnioski, results='asis'}
+uzg2_porownanie <- uzg2_podsumowanie |>
+  dplyr::filter(metoda != "BASE") |>
+  dplyr::group_by(rodzina) |>
+  dplyr::arrange(MASE, RMSSE, .by_group = TRUE) |>
+  dplyr::slice_head(n = 1) |>
+  dplyr::ungroup()
+uzg2_mieszane_najlepsze <- dplyr::filter(uzg2_porownanie, rodzina == "MIX")
+cat(paste0(
+  "Dla mieszanych prognoz bazowych najniższe średnie MASE spośród metod ",
+  "uzgadniania uzyskała metoda **", uzg2_mieszane_najlepsze$metoda,
+  "** (MASE = ", liczba(uzg2_mieszane_najlepsze$MASE, 3),
+  "; RMSSE = ", liczba(uzg2_mieszane_najlepsze$RMSSE, 3),
+  "). Zmiana MASE względem nieuzgodnionych prognoz MIX wyniosła ",
+  liczba(uzg2_mieszane_najlepsze$`Zmiana MASE (%)`, 2), "%.\n\n",
+  "Wynik dotyczy jednego końcowego okresu walidacji, a ocena poprawy ",
+  "powinna uwzględniać również rozkład błędów po poszczególnych węzłach."
+))
+```
+

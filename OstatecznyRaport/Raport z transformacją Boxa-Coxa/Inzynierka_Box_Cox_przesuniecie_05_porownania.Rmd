@@ -14,7 +14,7 @@ output:
     latex_engine: xelatex
     fig_crop: false
 params:
-  plik_danych: "../DANE/DANE_FINANSOWE.csv"
+  plik_danych: "../../DANE/DANE_FINANSOWE.csv"
   zrodlo: "tabela 9 raportu Monthly Treasury Statement Departamentu Skarbu USA (Fiscal Data API)"
   etykieta_sumy: "Ogółem"
   h_walidacji: null
@@ -3511,6 +3511,642 @@ if (all(c("Poziom", "Pierwsza różnica") %in% names(acf_najkrotsza))) {
   }
 }
 ```
+
+# Analiza zmienności i transformacja Boxa-Coxa
+
+## Ocena zasadności transformacji
+
+Transformacja Boxa-Coxa jest rozważana, gdy amplituda wahań szeregu czasowego
+zależy od jego poziomu. W szczególności może ona ograniczać wzrost zmienności
+bezwzględnej wraz z wielkością wpływów. Obecność trendu lub sezonowości sama
+w sobie nie stanowi wystarczającego uzasadnienia zastosowania transformacji.
+
+Dla każdego z dziesięciu węzłów hierarchii analizujemy dane **wyłącznie ze
+zbioru treningowego**. Dzielimy je na kolejne pełne bloki po 12 miesięcy,
+kończące się wraz z ostatnią obserwacją treningową. Dla każdego bloku
+wyznaczamy średnią i odchylenie standardowe. Pozwala to sprawdzić, czy
+wysokim średnim wpływom towarzyszą wyższe odchylenia standardowe. Ta analiza
+ma charakter diagnostyczny; nie jest formalnym testem stałości wariancji.
+
+Parametr transformacji \(\lambda\) szacujemy metodą **Guerrero (1993)**.
+Metoda bada relację średniego poziomu i zmienności w podokresach
+sezonowych i wybiera \(\lambda\) minimalizujące współczynnik zmienności
+przeskalowanych odchyleń standardowych. Przyjmujemy \(m=12\) miesięcy
+i przedział poszukiwań \([-0{,}9;\,2]\). Funkcja `feasts::guerrero()`
+wykorzystuje całą dostępną próbę treningową, natomiast poniższe miary
+porównawcze obliczamy osobno na pełnych blokach 12-miesięcznych.
+
+Aby móc uwzględnić również obserwacje niedodatnie i ograniczyć wpływ
+wartości bliskich zeru, przyjmujemy w wariancie diagnostycznym **minimalny
+poziom po przesunięciu równy 0,5 mld USD**. Dla węzła \(i\) wyznaczamy
+wyłącznie na danych treningowych stałą
+\[
+c_i = \max\left(0;\,0{,}5 - \min_{t\in T_{\mathrm{train}}} y_{i,t}\right),
+\qquad z_{i,t}=y_{i,t}+c_i.
+\]
+Jeśli minimum szeregu wynosi co najmniej 0,5 mld USD, przesunięcie
+jest równe zero. Osobno dla każdego węzła szacujemy parametr Guerrero
+**ponownie, już dla wartości \(z_{i,t}\)**. W kolejnych wykresach
+oddzielamy skalę oryginalną (mld USD), przesuniętą (mld USD)
+i przekształconą (bezwymiarową).
+
+Próg 0,5 mld USD jest **założeniem eksperymentalnym**, a nie wartością
+wynikającą z metody Guerrero. Ostateczna ocena jego przydatności wymaga
+porównania z wariantem bez przesunięcia i z błędami prognoz na skali
+oryginalnej. Prognozy bazowe w dalszej części raportu pozostają bez zmian.
+
+```{r boxcox-parametry-dane, include=FALSE}
+# PARAMETRY | przesunięcie dobieramy osobno dla każdego szeregu
+# tylko na zbiorze treningowym. Nie zmieniamy oryginalnych danych.
+
+if (!requireNamespace("feasts", quietly = TRUE)) {
+  stop("Brakuje pakietu 'feasts'. Zainstaluj go: install.packages('feasts').")
+}
+
+minimum_boxcox <- 0.5  # mld USD; próg diagnostyczny, do porównań
+
+parametry_boxcox <- z_panelami(trening) |>
+  group_by(id_wezla, wezel) |>
+  summarise(
+    minimum = min(mld_usd),
+    niedodatnie = sum(mld_usd <= 0),
+    liczba_obserwacji = n(),
+    odchylenie_szeregu = sd(mld_usd),
+    .groups = "drop"
+  ) |>
+  mutate(
+    przesuniecie = pmax(0, minimum_boxcox - minimum),
+    minimum_po = minimum + przesuniecie
+  )
+
+# Dane do estymacji parametru: zawsze dodatnie po przesunięciu.
+przesuniete_boxcox <- z_panelami(trening) |>
+  arrange(id_wezla, data) |>
+  left_join(
+    select(parametry_boxcox, id_wezla, przesuniecie),
+    by = "id_wezla"
+  ) |>
+  mutate(wartosc_przesunieta = mld_usd + przesuniecie)
+
+stopifnot(
+  "Po przesunięciu wszystkie obserwacje muszą być dodatnie." =
+    all(is.finite(przesuniete_boxcox$wartosc_przesunieta) &
+          przesuniete_boxcox$wartosc_przesunieta > 0),
+  "Minimum nie może być poniżej ustalonego progu." =
+    all(parametry_boxcox$minimum_po >= minimum_boxcox - 1e-9)
+)
+
+lambda_boxcox <- przesuniete_boxcox |>
+  group_by(id_wezla) |>
+  summarise(
+    lambda = if (
+      n() >= 2L * okres_sezonowy &&
+      is.finite(sd(wartosc_przesunieta)) &&
+      sd(wartosc_przesunieta) > 0
+    ) {
+      unname(feasts::guerrero(
+        wartosc_przesunieta,
+        .period = okres_sezonowy,
+        lower = -0.9,
+        upper = 2
+      ))
+    } else {
+      NA_real_
+    },
+    .groups = "drop"
+  )
+
+parametry_boxcox <- parametry_boxcox |>
+  left_join(lambda_boxcox, by = "id_wezla") |>
+  mutate(
+    status = case_when(
+      liczba_obserwacji < 2L * okres_sezonowy ~ "Za mało obserwacji",
+      !is.finite(odchylenie_szeregu) |
+        odchylenie_szeregu <= 0 ~ "Brak zmienności",
+      !is.finite(lambda) ~ "Nie wyznaczono lambda",
+      przesuniecie > 0 ~ "Transformacja z przesunięciem",
+      TRUE ~ "Transformacja bez przesunięcia"
+    )
+  ) |>
+  arrange(id_wezla)
+```
+
+```{r boxcox-bloki-dane, include=FALSE}
+# Bloki diagnostyczne: pełne odcinki po 12 miesięcy
+# liczone wstecz od końca treningu. Początkowy niepełny blok pomijamy.
+# Mogą różnić się od zestawu podokresów użytych wewnątrz feasts::guerrero().
+bloki_boxcox <- z_panelami(trening) |>
+  arrange(id_wezla, data) |>
+  group_by(id_wezla) |>
+  mutate(
+    pozycja = row_number(),
+    pomin_poczatek = n() %% okres_sezonowy
+  ) |>
+  filter(pozycja > pomin_poczatek) |>
+  mutate(blok = (row_number() - 1L) %/% okres_sezonowy + 1L) |>
+  ungroup() |>
+  select(-pozycja, -pomin_poczatek)
+
+stopifnot(
+  "Każdy blok diagnostyczny musi mieć 12 miesięcy." =
+    all((bloki_boxcox |>
+           count(id_wezla, blok))$n == okres_sezonowy)
+)
+```
+
+### Kontrola przesunięcia i obserwacji niedodatnich
+
+Poniższa tabela prezentuje wartości minimalne w skali pierwotnej,
+liczbę obserwacji niedodatnich, dodaną stałą oraz minimum po przesunięciu.
+Dzięki temu można sprawdzić, dla których szeregów próg 0,5 mld USD
+zmienia dane wejściowe do transformacji. Obserwacje niedodatnie pozostają
+widoczne w zestawieniu kontrolnym, choć po przesunięciu nie blokują już
+oszacowania parametru Guerrero.
+
+```{r boxcox-diagnoza-na-dane, include=FALSE}
+tabela_statusu_boxcox <- parametry_boxcox |>
+  transmute(
+    Szereg = wezel,
+    `Min. przed` = minimum,
+    `Niedodatnie` = niedodatnie,
+    `Stała c` = przesuniecie,
+    `Min. po` = minimum_po,
+    `Lambda` = lambda
+  )
+
+obserwacje_niedodatnie_boxcox <- z_panelami(trening) |>
+  filter(mld_usd <= 0) |>
+  arrange(id_wezla, data) |>
+  transmute(
+    Szereg = wezel,
+    `Miesiąc` = format(as.Date(data), "%Y-%m"),
+    `Wpływy (mld USD)` = mld_usd
+  )
+```
+
+```{r boxcox-tabela-statusu}
+tabela_praca(
+  dane = tabela_statusu_boxcox,
+  podpis = "Kontrola przesunięć przed transformacją Boxa-Coxa (mld USD)",
+  miejsca_dz = c(0, 2, 0, 2, 2, 2),
+  wyroznienie = "brak",
+  rozmiar_czcionki = 8.5,
+  zrodlo = "Opracowanie własne na podstawie danych treningowych."
+)
+```
+
+```{r boxcox-tabela-niedodatnich, results='asis'}
+# Maksymalnie 15 pierwszych obserwacji niedodatnich w raporcie.
+if (nrow(obserwacje_niedodatnie_boxcox) > 0L) {
+  print(tabela_praca(
+    dane = head(obserwacje_niedodatnie_boxcox, 15L),
+    podpis = "Miesiące z niedodatnimi wpływami przed przesunięciem",
+    miejsca_dz = c(0, 0, 3),
+    wyroznienie = "brak",
+    rozmiar_czcionki = 9,
+    zrodlo = "Opracowanie własne na podstawie danych treningowych."
+  ))
+} else {
+  cat("W zbiorze treningowym nie występują obserwacje niedodatnie.\n")
+}
+```
+
+```{r boxcox-transformacja-dane, include=FALSE}
+# TRANSFORMACJA DIAGNOSTYCZNA | dla każdego węzła używamy
+# przesunięcia i lambda oszacowanych tylko na treningu.
+# Prognozy bazowe w dalszej części raportu nie są zmieniane.
+
+dane_boxcox <- przesuniete_boxcox |>
+  left_join(
+    select(parametry_boxcox, id_wezla, lambda),
+    by = "id_wezla"
+  ) |>
+  group_by(id_wezla) |>
+  mutate(
+    wartosc_boxcox = if (is.finite(first(lambda))) {
+      fabletools::box_cox(wartosc_przesunieta, first(lambda))
+    } else {
+      rep(NA_real_, n())
+    }
+  ) |>
+  ungroup()
+
+# Kontrola odtworzenia oryginalnej skali (nie prognoza).
+dane_boxcox <- dane_boxcox |>
+  group_by(id_wezla) |>
+  mutate(
+    wartosc_odtworzona = if (is.finite(first(lambda))) {
+      fabletools::inv_box_cox(wartosc_boxcox, first(lambda)) -
+        first(przesuniecie)
+    } else {
+      rep(NA_real_, n())
+    }
+  ) |>
+  ungroup()
+
+stopifnot(
+  "Transformacja odwrotna musi odzyskiwać serię oryginalną." =
+    all(abs(dane_boxcox$wartosc_odtworzona - dane_boxcox$mld_usd) < 1e-6,
+        na.rm = TRUE),
+  "Dla wszystkich oszacowanych lambda odtworzenie musi być skończone." =
+    all(is.finite(dane_boxcox$wartosc_odtworzona[
+      is.finite(dane_boxcox$lambda)]))
+)
+
+# Do statystyk wybieramy pełne bloki po 12 miesięcy.
+statystyki_boxcox <- bloki_boxcox |>
+  select(id_wezla, data, blok) |>
+  inner_join(dane_boxcox, by = c("id_wezla", "data")) |>
+  group_by(id_wezla, wezel, panel, blok) |>
+  summarise(
+    srednia_przed = mean(mld_usd),
+    sd_przed = sd(mld_usd),
+    srednia_po = if (all(is.finite(wartosc_boxcox))) {
+      mean(wartosc_boxcox)
+    } else {
+      NA_real_
+    },
+    sd_po = if (all(is.finite(wartosc_boxcox))) {
+      sd(wartosc_boxcox)
+    } else {
+      NA_real_
+    },
+    .groups = "drop"
+  )
+```
+
+```{r boxcox-zmiennosc-wykres, fig.height=10, fig.cap="Zależność odchylenia standardowego od średnich miesięcznych wpływów w kolejnych 12-miesięcznych blokach treningowych"}
+# DIAGNOSTYKA WIZUALNA | każdy punkt odpowiada jednemu pełnemu
+# 12-miesięcznemu blokowi. Linia regresji jest jedynie pomocą wizualną.
+
+ggplot(statystyki_boxcox, aes(x = srednia_przed, y = sd_przed)) +
+  geom_point(colour = wyglad$kolory$obserwacje, size = 1.7) +
+  geom_smooth(
+    method = "lm", se = FALSE,
+    colour = wyglad$kolory$acf_roczne, linewidth = 0.55
+  ) +
+  panele_szeregow(skale = "free") +
+  labs(
+    x = "Średnie miesięczne wpływy (mld USD)",
+    y = "Odchylenie standardowe (mld USD)"
+  ) +
+  motyw_szeregow
+```
+
+```{r boxcox-zmiennosc-po-wykres, fig.height=10, fig.cap="Zależność odchylenia standardowego od średniej w 12-miesięcznych blokach po transformacji Boxa-Coxa"}
+# ODPOWIEDNIK WYKRESU PRZED | pokazuje tę samą zależność po
+# transformacji, wyłącznie dla szeregów z wyznaczonym parametrem.
+
+statystyki_po_boxcox <- statystyki_boxcox |>
+  filter(is.finite(srednia_po), is.finite(sd_po))
+
+if (nrow(statystyki_po_boxcox) > 0L) {
+  wykres_zmiennosci_po <- ggplot(
+    statystyki_po_boxcox,
+    aes(x = srednia_po, y = sd_po)
+  ) +
+    geom_point(colour = wyglad$kolory$acf_roczne, size = 1.7) +
+    geom_smooth(
+      method = "lm", se = FALSE,
+      colour = wyglad$kolory$obserwacje, linewidth = 0.55
+    ) +
+    panele_szeregow(skale = "free") +
+    labs(
+      x = "Średnia w 12-miesięcznym bloku po transformacji",
+      y = "Odchylenie standardowe po transformacji"
+    ) +
+    motyw_szeregow
+  print(wykres_zmiennosci_po)
+} else {
+  cat("Nie można narysować zmienności po transformacji.\n")
+}
+```
+
+Wykres ten odpowiada poprzedniemu rysunkowi średniej i odchylenia
+standardowego, ale obie wielkości obliczono w skali przekształconej.
+Słabsza zależność może wskazywać na skuteczniejszą stabilizację wahań.
+
+## Wykresy porównawcze: przed przesunięciem i po przesunięciu
+
+Na pierwszym wykresie obie linie są wyrażone w **mld USD**. Dzięki temu
+można odczytać dokładnie, jak wyznaczona stała \(c_i\) przesuwa cały
+szereg, bez zmiany kolejności ani rozpiętości obserwacji. Pokazujemy
+tylko węzły, dla których \(c_i>0\).
+
+```{r boxcox-wykres-przesuniecie, fig.height=7, fig.cap="Przebiegi szeregów treningowych przed przesunięciem i po przesunięciu (ta sama skala w obrębie węzła)"}
+# WIZUALIZACJA PRZESUNIĘCIA | identyczna skala dla obu linii.
+
+dane_wykres_przesuniecie <- dane_boxcox |>
+  filter(przesuniecie > 0) |>
+  select(id_wezla, panel, miesiac, mld_usd, wartosc_przesunieta) |>
+  tidyr::pivot_longer(
+    cols = c(mld_usd, wartosc_przesunieta),
+    names_to = "etap", values_to = "wartosc"
+  ) |>
+  mutate(
+    etap = factor(
+      etap,
+      levels = c("mld_usd", "wartosc_przesunieta"),
+      labels = c("Przed przesunięciem", "Po przesunięciu")
+    )
+  )
+
+if (nrow(dane_wykres_przesuniecie) > 0L) {
+  wykres_przesuniecia <- ggplot(
+    dane_wykres_przesuniecie,
+    aes(x = miesiac, y = wartosc, colour = etap)
+  ) +
+    geom_hline(yintercept = minimum_boxcox, linetype = "dashed",
+               colour = wyglad$kolory$granica, linewidth = 0.3) +
+    geom_line(linewidth = wyglad$wykres$grubosc_linii) +
+    panele_szeregow(skale = "free_y") +
+    scale_x_date(date_breaks = "2 years", date_labels = "%Y") +
+    scale_colour_manual(values = c(
+      "Przed przesunięciem" = wyglad$kolory$obserwacje,
+      "Po przesunięciu" = wyglad$kolory$acf_roczne
+    )) +
+    labs(x = "Rok", y = "Wpływy (mld USD)", colour = NULL) +
+    motyw_szeregow
+  print(wykres_przesuniecia)
+} else {
+  cat("Żaden z szeregów nie wymagał przesunięcia.\n")
+}
+```
+
+## Przebiegi szeregów przed transformacją i po transformacji Boxa-Coxa
+
+Każdy węzeł ma **dwa sąsiednie panele**: szereg oryginalny (przed) oraz
+wynik przekształcenia z oszacowanym \(\lambda\) (po), z uwzględnieniem
+wcześniejszego przesunięcia. Skale osi Y są niezależne, ponieważ wartości
+przed transformacją są podawane w mld USD, a po niej w skali Boxa-Coxa.
+Porównujemy więc kształt i rozkład wahań, a nie wysokość osi pionowych.
+
+```{r boxcox-wykresy-szeregow-po, fig.height=5.8, fig.show='asis', fig.cap="Szeregi treningowe przed transformacją oraz po przesuniętej transformacji Boxa-Coxa (skale pionowe niezależne)"}
+# Dwa szeregi na wykres, każdy w parze PRZED / PO.
+# Para paneli tego samego węzła znajduje się w jednym wierszu.
+
+id_boxcox_mozliwe <- parametry_boxcox |>
+  filter(is.finite(lambda)) |>
+  pull(id_wezla)
+
+if (length(id_boxcox_mozliwe) > 0L) {
+  zestawy_boxcox <- split(
+    id_boxcox_mozliwe,
+    ceiling(seq_along(id_boxcox_mozliwe) / 2L)
+  )
+
+  for (wybrane_id in zestawy_boxcox) {
+    dane_porownanie_boxcox <- dane_boxcox |>
+      filter(id_wezla %in% wybrane_id) |>
+      mutate(
+        panel = factor(as.character(panel),
+                       levels = unique(as.character(panel)))
+      ) |>
+      select(panel, miesiac, mld_usd, wartosc_boxcox) |>
+      tidyr::pivot_longer(
+        cols = c(mld_usd, wartosc_boxcox),
+        names_to = "etap", values_to = "wartosc"
+      ) |>
+      mutate(
+        etap = factor(
+          etap,
+          levels = c("mld_usd", "wartosc_boxcox"),
+          labels = c("Przed (mld USD)", "Po (Box-Cox)")
+        )
+      )
+
+    wykres_boxcox <- ggplot(
+      dane_porownanie_boxcox,
+      aes(x = miesiac, y = wartosc)
+    ) +
+      geom_line(colour = wyglad$kolory$acf_roczne,
+                linewidth = wyglad$wykres$grubosc_linii) +
+      facet_wrap(vars(panel, etap), scales = "free_y", ncol = 2,
+                 labeller = labeller(
+                   panel = label_wrap_gen(width = 24)
+                 )) +
+      scale_x_date(date_breaks = "2 years", date_labels = "%Y") +
+      labs(x = "Rok", y = "Wartość (skale niezależne)") +
+      motyw_szeregow
+    print(wykres_boxcox)
+  }
+} else {
+  cat("Nie można wyznaczyć transformacji dla żadnego szeregu.\n")
+}
+```
+
+### Obserwacje niedodatnie przed przesunięciem
+
+Poniższy wykres, jeśli takie obserwacje istnieją, wskazuje oryginalne
+wartości niedodatnie. **Czerwone punkty** pokazują miesiące, w których
+było to konieczne. Po zastosowaniu stałej wszystkie dane wejściowe do
+Boxa-Coxa mają wartość co najmniej 0,5 mld USD.
+
+```{r boxcox-wykres-niedodatnie, fig.height=4.4, fig.cap="Obserwacje niedodatnie w oryginalnych szeregach treningowych"}
+# Kontrola źródłowych wartości niedodatnich.
+
+dane_boxcox_brak <- dane_boxcox |>
+  filter(mld_usd <= 0)
+
+if (nrow(dane_boxcox_brak) > 0L) {
+  wykres_brak_boxcox <- dane_boxcox |>
+    semi_join(dane_boxcox_brak, by = "id_wezla") |>
+    ggplot(aes(x = miesiac, y = mld_usd)) +
+    geom_hline(yintercept = 0, colour = wyglad$kolory$granica,
+               linetype = "dashed", linewidth = 0.35) +
+    geom_line(colour = wyglad$kolory$obserwacje, linewidth = 0.6) +
+    geom_point(
+      data = dane_boxcox_brak,
+      colour = "#B3261E", size = 1.9
+    ) +
+    panele_szeregow(skale = "free_y") +
+    scale_x_date(date_breaks = "2 years", date_labels = "%Y") +
+    labs(x = "Rok", y = "Oryginalne wpływy (mld USD)") +
+    motyw_szeregow
+  print(wykres_brak_boxcox)
+} else {
+  cat("W oryginalnych szeregach nie ma obserwacji niedodatnich.\n")
+}
+```
+
+## Dobór parametru i ocena efektu transformacji
+
+Ocenę uzupełniamy o współczynnik zmienności odchyleń standardowych
+z kolejnych 12-miesięcznych bloków oraz o pomocniczą korelację rang
+Spearmana między średnią a odchyleniem standardowym. Wartości te liczymy
+**przed transformacją i po niej**, dzięki czemu można sprawdzić, czy
+rozrzut odchyleń standardowych zmniejszył się po przekształceniu.
+Współczynniki nie są formalnymi testami heteroskedastyczności, a
+ich porównanie nie dowodzi poprawy dokładności prognoz.
+
+```{r boxcox-ocena-dane, include=FALSE}
+# MIARY POMOCNICZE | korelacja poziomu ze zmiennością oraz CV odchyleń
+# standardowych w kolejnych blokach. Porównania tylko w obrębie węzła.
+
+korelacja_boxcox <- function(x, y) {
+  poprawne <- is.finite(x) & is.finite(y)
+  if (sum(poprawne) < 4L ||
+      dplyr::n_distinct(x[poprawne]) < 2L ||
+      dplyr::n_distinct(y[poprawne]) < 2L) {
+    return(NA_real_)
+  }
+  cor(x[poprawne], y[poprawne], method = "spearman")
+}
+
+cv_boxcox <- function(x) {
+  if (length(x) < 2L || any(!is.finite(x)) || mean(x) <= 0) {
+    return(NA_real_)
+  }
+  sd(x) / mean(x)
+}
+
+ocena_boxcox <- statystyki_boxcox |>
+  group_by(id_wezla, wezel) |>
+  summarise(
+    cv_sd_przed = cv_boxcox(sd_przed),
+    cv_sd_po = cv_boxcox(sd_po),
+    rho_przed = korelacja_boxcox(srednia_przed, sd_przed),
+    rho_po = korelacja_boxcox(srednia_po, sd_po),
+    .groups = "drop"
+  ) |>
+  left_join(parametry_boxcox, by = c("id_wezla", "wezel")) |>
+  arrange(id_wezla)
+
+# Jawna kontrola interpretacji: brak λ oznacza brak transformacji,
+# a nie przyjęcie λ=0 ani λ=1.
+tabela_boxcox <- ocena_boxcox |>
+  transmute(
+    Szereg = wezel,
+    `Min. przed` = minimum,
+    `Stała c` = przesuniecie,
+    `Min. po` = minimum_po,
+    `Lambda` = lambda,
+    `CV SD przed` = cv_sd_przed,
+    `CV SD po` = cv_sd_po
+  )
+
+tabela_korelacji_boxcox <- ocena_boxcox |>
+  transmute(
+    Szereg = wezel,
+    `Spearman przed` = rho_przed,
+    `Spearman po` = rho_po
+  )
+```
+
+```{r boxcox-tabela-parametrow}
+# TABELA PARAMETRÓW | dodatniość, oszacowane lambda oraz rozrzut
+# odchyleń standardowych w blokach przed i po transformacji.
+
+tabela_praca(
+  dane = tabela_boxcox,
+  podpis = "Parametry przesuniętej transformacji Boxa-Coxa i zmienność blokowa",
+  miejsca_dz = c(0, 2, 2, 2, 2, 2, 2),
+  wyroznienie = "brak",
+  rozmiar_czcionki = 8.2,
+  zrodlo = "Opracowanie własne na podstawie danych treningowych."
+)
+```
+
+```{r boxcox-tabela-korelacji}
+# TABELA KORELACJI | pomocniczy opis zależności poziomu od zmienności.
+
+tabela_praca(
+  dane = tabela_korelacji_boxcox,
+  podpis = "Korelacja rang między średnią a odchyleniem standardowym w blokach",
+  miejsca_dz = 2,
+  wyroznienie = "brak",
+  zrodlo = "Opracowanie własne na podstawie danych treningowych."
+)
+```
+
+```{r boxcox-cv-wykres, fig.height=7.5, fig.cap="Zmienność odchyleń standardowych między blokami: przed i po transformacji Boxa-Coxa"}
+# WYKRES PORÓWNAWCZY | porównujemy miarę zmienności blokowej
+# wyłącznie dla węzłów, dla których transformacja była dopuszczalna.
+
+dane_cv_boxcox <- ocena_boxcox |>
+  filter(is.finite(cv_sd_po)) |>
+  select(id_wezla, wezel, cv_sd_przed, cv_sd_po) |>
+  tidyr::pivot_longer(
+    cols = c(cv_sd_przed, cv_sd_po),
+    names_to = "wariant", values_to = "cv_sd"
+  ) |>
+  mutate(
+    wariant = factor(
+      wariant,
+      levels = c("cv_sd_przed", "cv_sd_po"),
+      labels = c("Przed transformacją", "Po transformacji")
+    ),
+    wezel = factor(wezel, levels = rev(unique(ocena_boxcox$wezel)))
+  )
+
+if (nrow(dane_cv_boxcox) > 0L) {
+  wykres_cv_boxcox <-
+    ggplot(dane_cv_boxcox, aes(x = wezel, y = cv_sd, fill = wariant)) +
+    geom_col(position = position_dodge(width = 0.72), width = 0.65) +
+    coord_flip() +
+    scale_fill_manual(values = c(
+      "Przed transformacją" = wyglad$kolory$acf,
+      "Po transformacji" = wyglad$kolory$acf_roczne
+    )) +
+    labs(x = NULL, y = "CV odchyleń standardowych", fill = NULL) +
+    motyw_szeregow
+  print(wykres_cv_boxcox)
+} else {
+  cat("Nie wyznaczono transformacji dla żadnego szeregu: brak wykresu.\n")
+}
+```
+
+Wartości \(CV\) i współczynników korelacji traktujemy jako **diagnostykę
+pomocniczą**, a nie kryterium automatycznego wyboru modelu. W szczególności
+mniejszy \(CV\) po transformacji nie musi oznaczać mniejszych błędów
+prognoz. Ostateczną decyzję o użyciu Boxa-Coxa w modelach należy podjąć
+po porównaniu prognoz bez transformacji i po transformacji na tym samym
+zbiorze walidacyjnym, z błędami liczonymi w pierwotnej skali mld USD.
+Dla hierarchii uzgadnianie prognoz odbywa się **po transformacji odwrotnej**,
+również w oryginalnych jednostkach, ponieważ przekształcenie Boxa-Coxa
+nie zachowuje addytywności sum.
+
+Metoda: Guerrero, V. M. (1993), *Time-series analysis supported by power
+transformations*, *Journal of Forecasting*, 12, 37–48.
+Implementacja: [dokumentacja `feasts::guerrero()`](https://feasts.tidyverts.org/reference/guerrero.html).
+
+Zastosowany wariant z przesunięciem wymaga ponownej interpretacji wyników
+w tabelach i na wykresach. Zmniejszenie CV odchyleń standardowych lub
+osłabienie korelacji Spearmana jest przesłanką stabilizacji zmienności,
+ale nie przesądza o poprawie jakości prognoz. Z tego względu nie
+przyjmujemy z góry, że przesunięcie do minimum 0,5 mld USD jest
+korzystne w każdym węźle; należy porównać je z wariantem bez
+przesunięcia i z modelami bez transformacji.
+
+```{r boxcox-podsumowanie-efektu, results='asis'}
+# Wyniki zależne od faktycznych danych, bez utrwalonych wniosków liczbowych.
+poprawa_cv <- ocena_boxcox |>
+  filter(is.finite(cv_sd_przed), is.finite(cv_sd_po)) |>
+  mutate(poprawa = cv_sd_po < cv_sd_przed)
+
+if (nrow(poprawa_cv) > 0L) {
+  cat(sprintf(
+    "Współczynnik CV odchyleń standardowych zmniejszył się dla %d z %d szeregów z dostępnym porównaniem.\n\n",
+    sum(poprawa_cv$poprawa), nrow(poprawa_cv)
+  ))
+}
+
+z_przesunieciem <- parametry_boxcox |>
+  filter(przesuniecie > 0) |>
+  pull(wezel)
+if (length(z_przesunieciem) > 0L) {
+  cat("Przesunięcie zastosowano do następujących węzłów: ",
+      paste(z_przesunieciem, collapse = ", "), ".\n\n", sep = "")
+}
+```
+
+Analiza przebiegów szeregów czasowych przed transformacją Boxa-Coxa i po jej zastosowaniu wskazuje, że najbardziej uzasadnione jest jej wykorzystanie dla dochodów ogółem, obu grup agregacyjnych, podatków od osób fizycznych oraz ubezpieczeń i emerytur. W szeregach tych zaobserwowano ograniczenie zależności amplitudy wahań od poziomu obserwacji. Również w przypadku ceł transformacja może być korzystna, chociaż nie eliminuje występujących zmian poziomu szeregu.
+
+W przypadku podatków od przedsiębiorstw i pozostałych dochodów zasadność transformacji wymaga dodatkowej oceny. Natomiast dla akcyzy oraz podatków od spadków i darowizn nie stwierdzono wystarczająco wyraźnych przesłanek przemawiających za jej zastosowaniem.
+
+Ostateczny dobór transformacji powinien zostać zweryfikowany przez porównanie dokładności modeli prognostycznych na zbiorze walidacyjnym.
+
+\newpage
 
 # Prognozy bazowe
 

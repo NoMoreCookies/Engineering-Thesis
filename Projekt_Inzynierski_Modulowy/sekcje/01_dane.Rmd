@@ -1,0 +1,45 @@
+---
+title: "Projekt inżynierski – moduł 1: Import"
+subtitle: "Prognozowanie hierarchicznych szeregów czasowych"
+author: "Kacper Szmigielski, Laura Nowak, Szymon Smoła"
+lang: pl
+linestretch: 1.15
+fontsize: 12pt
+geometry: a4paper, margin=24mm
+output:
+  pdf_document:
+    toc: true
+    toc_depth: 2
+    number_sections: true
+    latex_engine: xelatex
+    fig_crop: false
+params:
+  plik_danych: "DANE/DANE_FINANSOWE.csv"
+  zrodlo: "tabela 9 raportu Monthly Treasury Statement Departamentu Skarbu USA (Fiscal Data API)"
+  etykieta_sumy: "Ogółem"
+  h_walidacji: null
+header-includes:
+  - \usepackage{booktabs}
+  - \usepackage{float}
+  - \usepackage{fontspec}
+  - \setmainfont{EB Garamond}
+  - \usepackage{colortbl}
+  - \usepackage{xcolor}
+---
+
+```{r przygotowanie-modulu-01, include=FALSE}
+# Działa jako samodzielny Knit i przy wywołaniu przez uruchom.R.
+kandydaci <- c(".", "..", "../..")
+root <- kandydaci[file.exists(file.path(kandydaci, "R", "01_cache.R"))][1L]
+if (is.na(root)) stop("Nie można zlokalizować katalogu głównego projektu.")
+root <- normalizePath(root, winslash = "/", mustWork = TRUE)
+knitr::opts_knit$set(root.dir = root)
+params <- dget(file.path(root,"R","parametry.R"))
+source(file.path(root,"R","01_cache.R"), local=TRUE)
+source(file.path(root,"R","00_wspolne.R"), local=TRUE)
+```
+
+```{r zawartosc-modulu-01, results='asis'}
+cat(knitr::knit_child(file.path(root, "fragmenty", "01_dane.Rmd"),
+                     quiet=TRUE, envir=knitr::knit_global()), sep="\n")
+```

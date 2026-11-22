@@ -1,0 +1,103 @@
+```{r wczytaj-04-prognozy-bazowe, include=FALSE}
+# Raport odczytuje gotowy wynik. Nigdy nie dopasowuje modeli przy Knit.
+projekt_wczytaj_etap("04_prognozy_bazowe", envir = knitr::knit_global())
+```
+
+# Prognozy bazowe
+
+Każdą metodę dopasowujemy osobno do każdego węzła hierarchii.
+
+- **Naive** powtarza ostatnią zaobserwowaną wartość.
+- **SNaive** powtarza wartość z odpowiadającego miesiąca ostatniego dostępnego cyklu rocznego.
+- **ETS** dobiera składowe wygładzania wykładniczego na podstawie AICc.
+- **ARIMA** dobiera rzędy modelu z uwzględnieniem składowej sezonowej, wykorzystując AICc do porównania modeli kandydujących.
+
+[Dokumentacja ETS](https://fable.tidyverts.org/reference/ETS.html)
+oraz [dokumentacja ARIMA](https://fable.tidyverts.org/reference/ARIMA.html).
+
+
+Każda ścieżka prognozy powstaje na koniec treningu. Ciemna linia
+pokazuje rzeczywiste wpływy. Zacienienie i pionowa kreska wskazują
+okres walidacji. Panele mają osobne skale pionowe.
+
+
+```{r wykresy-prognoz, fig.cap="Prognozy bazowe i obserwacje według węzłów hierarchii", fig.show='asis'}
+# WYKRESY PROGNOZ | obserwacje rzeczywiste, prognozy czterech modeli
+# i wydzielony okres walidacyjny są rysowane w osobnych panelach.
+# Różnice w kolorze i typie linii identyfikują modele.
+
+for (ids in zestawy_paneli) {
+  wybrane_prognozy <- filter(prognozy, id_wezla %in% ids)
+  p <- ggplot() +
+    tlo_walidacji +
+    granica_walidacji +
+    geom_line(data = filter(obserwacje, id_wezla %in% ids),
+              aes(miesiac, mld_usd), colour = wyglad$kolory$obserwacje,
+              linewidth = wyglad$wykres$grubosc_linii)
+  if (h_walidacji > 1L) {
+    p <- p + geom_line(data = wybrane_prognozy,
+                      aes(miesiac, .mean, colour = .model, linetype = .model),
+                      linewidth = wyglad$wykres$grubosc_linii)
+  }
+  print(
+    p +
+      geom_point(data = wybrane_prognozy, aes(miesiac, .mean, colour = .model),
+                 size = wyglad$wykres$punkty_prognoz) +
+      panele_szeregow("free_y") +
+      scale_colour_manual(values = wyglad$kolory$modele, breaks = names(wyglad$kolory$modele)) +
+      scale_linetype_manual(values = wyglad$linie_modeli, breaks = names(wyglad$kolory$modele)) +
+      scale_x_date(date_labels = "%Y-%m", breaks = scales::breaks_pretty(n = 4)) +
+      labs(x = NULL, y = "mld USD", colour = NULL, linetype = NULL) +
+      motyw_szeregow
+  )
+}
+```
+
+## Interpretacja pierwszych prognoz
+
+Dla wybranych szeregów porównujemy termin najwyższych wpływów
+oraz sprawdzamy, czy obserwacja w tym miesiącu mieści się pomiędzy
+najniższą i najwyższą prognozą punktową.
+
+
+```{r komentarz-prognoz, results="asis"}
+# INTERPRETACJA PROGNOZ | dla wybranych węzłów opisujemy terminy
+# szczytów i położenie obserwacji względem zakresu prognoz punktowych.
+
+for (id in wezly_omawiane$id_wezla) {
+  szczyt <- filter(obserwowane_szczyty, id_wezla == id)
+  zgodne <- szczyty_prognoz |>
+    semi_join(szczyt, by = c("id_wezla", "data")) |>
+    pull(.model) |>
+    unique()
+  termin <- paste(miesiac(szczyt$data), collapse = ", ")
+  wspolny_termin <- if (length(zgodne) > 0L) {
+    paste("Szczyt w tym samym miesiącu pokazują modele", paste(zgodne, collapse = ", "))
+  } else {
+    "Żadna z prognoz o zmiennym przebiegu nie wskazuje szczytu w tym samym miesiącu"
+  }
+  cat(sprintf("**%s.** Najwyższe wpływy w walidacji odnotowano w %s (%s mld USD). ",
+              first(szczyt$wezel), termin, liczba(first(szczyt$mld_usd))))
+  if (h_walidacji > 1L && nrow(szczyt) < h_walidacji) {
+    cat(wspolny_termin, ". ", sep = "")
+  }
+  if (nrow(szczyt) == 1L) {
+    w_szczycie <- semi_join(prognozy, szczyt, by = c("id_wezla", "data"))
+    minimum <- min(w_szczycie$.mean)
+    maksimum <- max(w_szczycie$.mean)
+    polozenie <- case_when(
+      szczyt$mld_usd > maksimum ~ "Obserwacja przekracza wszystkie prognozy punktowe.",
+      szczyt$mld_usd < minimum ~ "Obserwacja jest poniżej wszystkich prognoz punktowych.",
+      TRUE ~ "Obserwacja mieści się w tym zakresie."
+    )
+    cat(sprintf("Prognozy na ten miesiąc wynoszą od %s do %s mld USD. %s",
+                liczba(minimum), liczba(maksimum), polozenie))
+  }
+  cat("\n\n")
+}
+```
+
+
+
+\newpage
+
