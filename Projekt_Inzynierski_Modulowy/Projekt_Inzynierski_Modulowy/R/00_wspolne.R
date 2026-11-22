@@ -1,13 +1,11 @@
 # Wspólne definicje wyciągnięte z pełnego R Markdown, bez zmiany ich treści.
 # UWAGA: funkcje i ustawienia są ładowane przy obliczeniach i renderowaniu.
-# params podczas Knit pochodzi z YAML; podczas Rscript z konfiguracji projektu.
+# Parametry `params` są ustawiane WYŁĄCZNIE przed uruchomieniem tego pliku:
+# - podczas Knit: przez YAML bieżącego dokumentu R Markdown (zablokowane wiązanie),
+# - podczas obliczeń: przez e$params w R/01_cache.R z R/parametry.R.
+# Nie przypisuj tutaj wartości do `params`, również warunkowo.
 if (!exists("params", inherits = TRUE)) {
-  params <- list(
-    plik_danych = "DANE/DANE_FINANSOWE.csv",
-    zrodlo = "tabela 9 raportu Monthly Treasury Statement Departamentu Skarbu USA (Fiscal Data API)",
-    etykieta_sumy = "Ogółem",
-    h_walidacji = NULL
-  )
+  stop("Nie znaleziono 'params'. Uruchom sekcję przez Knit lub Rscript uruchom.R; konfiguracja obliczeń jest w R/parametry.R.")
 }
 
 # ===== ORYGINALNY CHUNK: konfiguracja-wygladu (linia 30) =====

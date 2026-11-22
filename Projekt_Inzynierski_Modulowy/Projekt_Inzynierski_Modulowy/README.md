@@ -171,3 +171,31 @@ Rscript uruchom.R testy
 ```
 
 W Windows można alternatywnie użyć `uruchom_windows.bat oblicz 01`. Samodzielny przycisk **Knit** również odczytuje cache, ale nie sprawdza aktualności poprzednich etapów; do pracy produkcyjnej używaj polecenia `Rscript uruchom.R render 0X`.
+
+
+## Poprawka 2026-11-22 — `params` podczas Knit
+
+W sekcjach i `raport_glowny.Rmd` usunięto przypisanie `params <- dget(...)`,
+ponieważ R Markdown tworzy ten obiekt z YAML i blokuje możliwość nadpisania.
+W `R/01_cache.R` funkcja `projekt_wczytaj_etap()` pomija `params` odczytany
+ze starszych RDS, a nowe cache nie zapisują kopii `params`.
+Obliczenia uruchamiane przez `uruchom.R` nadal pobierają parametry
+z `R/parametry.R`. Po tej poprawce ponowne obliczanie już istniejących RDS
+**nie jest konieczne** wyłącznie z powodu błędu blokady `params`.
+
+Zmiany w konfiguracji parametrów, w szczególności `h_walidacji`, należy
+wprowadzać spójnie w `R/parametry.R` oraz w domyślnych wartościach YAML
+sekcji i raportu głównego. Ta poprawka nie zmienia metod statystycznych.
+
+Test strukturalny wykonano bez środowiska R. Pierwszy Knit należy sprawdzić
+w RStudio z danymi źródłowymi; nie deklarujemy pomyślnego renderowania PDF.
+
+
+## Poprawka params v2 (2026-11-22)
+
+Usunięto również awaryjne przypisanie `params <- ...` z `R/00_wspolne.R`. Szczegóły i testy: `POPRAWKA_PARAMS_V2.md`.
+
+
+## Aktualizacja 2026-11-22 – inicjalizacja `params` (v3)
+
+Wszystkie samodzielne dokumenty `.Rmd` odczytują `params` wyłącznie z `R/parametry.R` w chunku inicjalizacyjnym. W YAML nie deklarujemy `params:`. Zob. `POPRAWKA_PARAMS_V3.md`.

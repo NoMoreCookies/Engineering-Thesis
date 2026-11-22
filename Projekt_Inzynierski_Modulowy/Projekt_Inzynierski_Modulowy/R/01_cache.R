@@ -40,7 +40,12 @@ projekt_wczytaj_etap <- function(etap, envir = parent.frame()) {
   if (!identical(wynik$etap, etap) || !is.list(wynik$obiekty)) {
     stop("Niepoprawny RDS: ", plik)
   }
-  list2env(wynik$obiekty, envir = envir)
+  # W R Markdown `params` pochodzi z YAML i ma zablokowane przypisanie.
+  # Nie odtwarzamy go z RDS (również ze starszych plików cache).
+  # Obliczenia otrzymują `params` z R/parametry.R przed wczytaniem RDS.
+  obiekty <- wynik$obiekty
+  obiekty[["params"]] <- NULL
+  list2env(obiekty, envir = envir)
   invisible(wynik$metadane)
 }
 
@@ -99,7 +104,7 @@ projekt_oblicz_pojedynczy <- function(etap, wymus = FALSE) {
   e$.etap_podpis <- podpis
   sys.source(file.path(root,"obliczenia",paste0(etap,".R")), envir=e, keep.source=TRUE)
   # Zachowujemy struktury S3/S4, tsibble, mable, macierze, funkcje pomocnicze.
-  nazwy <- setdiff(ls(e, all.names=TRUE), c(".etap_podpis"))
+  nazwy <- setdiff(ls(e, all.names=TRUE), c(".etap_podpis", "params"))
   obiekty <- mget(nazwy, envir=e, inherits=FALSE)
   wynik <- list(etap=etap, podpis=podpis, metadane=list(
     zapisano=Sys.time(), r=R.version.string, pakiety=.packages(),

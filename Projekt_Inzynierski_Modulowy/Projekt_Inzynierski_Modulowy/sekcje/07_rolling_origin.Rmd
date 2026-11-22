@@ -13,11 +13,6 @@ output:
     number_sections: true
     latex_engine: xelatex
     fig_crop: false
-params:
-  plik_danych: "DANE/DANE_FINANSOWE.csv"
-  zrodlo: "tabela 9 raportu Monthly Treasury Statement Departamentu Skarbu USA (Fiscal Data API)"
-  etykieta_sumy: "Ogółem"
-  h_walidacji: null
 header-includes:
   - \usepackage{booktabs}
   - \usepackage{float}
@@ -34,7 +29,10 @@ root <- kandydaci[file.exists(file.path(kandydaci, "R", "01_cache.R"))][1L]
 if (is.na(root)) stop("Nie można zlokalizować katalogu głównego projektu.")
 root <- normalizePath(root, winslash = "/", mustWork = TRUE)
 knitr::opts_knit$set(root.dir = root)
-params <- dget(file.path(root,"R","parametry.R"))
+# Konfiguracja pochodzi wyłącznie z R/parametry.R, a nie z YAML.
+# Brak YAML `params:` eliminuje blokadę wiązania podczas Knit.
+params <- dget(file.path(root, "R", "parametry.R"))
+# Parametry są lokalnie wczytywane z centralnego pliku konfiguracji.
 source(file.path(root,"R","01_cache.R"), local=TRUE)
 source(file.path(root,"R","00_wspolne.R"), local=TRUE)
 ```

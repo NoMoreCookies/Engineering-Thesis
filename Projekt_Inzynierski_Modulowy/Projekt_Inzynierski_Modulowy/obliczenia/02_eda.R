@@ -7,10 +7,13 @@
 # dochody w kategoriach i obliczamy ich udział w sumie.
 # Tworzymy ramkę tabeli i identyfikujemy kategorię największą.
 
-pelne_lata <- tibble(data = daty_trening, rok = as.integer(format(daty_trening, "%Y"))) |>
-  group_by(rok) |>
-  filter(n() == okres_sezonowy) |>
-  ungroup()
+pelne_lata <- tibble::tibble(
+  data = daty_trening,
+  rok = as.integer(format(daty_trening, "%Y"))
+) |>
+  dplyr::group_by(rok) |>
+  dplyr::filter(dplyr::n() == okres_sezonowy) |>
+  dplyr::ungroup()
 
 if (nrow(pelne_lata) > 0L) {
   udzialy <- skladniki |>
