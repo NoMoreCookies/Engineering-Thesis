@@ -181,7 +181,7 @@ ggplot() +
   # ----------------------------------------------------------
 
   scale_colour_manual(
-    values = paleta_hierarchii
+    values = rep(c("black"), times = 7)
   ) +
 
   coord_cartesian(
@@ -196,7 +196,7 @@ ggplot() +
   )
 ```
 
-Grupa 1 odpowiada za 49,7% całkowitych wpływów, a Grupa 2 za pozostałe 50,3% w okresie treningowym.
+Grupa 1 odpowiada za 52.6% całkowitych wpływów, a Grupa 2 za pozostałe 47.4% w okresie treningowym.
 
 
 ```{r zgodnosc-sumy, results="asis"}

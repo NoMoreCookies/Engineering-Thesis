@@ -19,13 +19,7 @@ wyznaczamy średnią i odchylenie standardowe. Pozwala to sprawdzić, czy
 wysokim średnim wpływom towarzyszą wyższe odchylenia standardowe. Ta analiza
 ma charakter diagnostyczny; nie jest formalnym testem stałości wariancji.
 
-Parametr transformacji \(\lambda\) szacujemy metodą **Guerrero (1993)**.
-Metoda bada relację średniego poziomu i zmienności w podokresach
-sezonowych i wybiera \(\lambda\) minimalizujące współczynnik zmienności
-przeskalowanych odchyleń standardowych. Przyjmujemy \(m=12\) miesięcy
-i przedział poszukiwań \([-0{,}9;\,2]\). Funkcja `feasts::guerrero()`
-wykorzystuje całą dostępną próbę treningową, natomiast poniższe miary
-porównawcze obliczamy osobno na pełnych blokach 12-miesięcznych.
+Parametr transformacji \(\lambda\) szacujemy metodą Guerrero (1993), wykorzystując funkcję `BoxCox.lambda()` z pakietu `forecast`. Metoda polega na minimalizacji współczynnika zmienności przeskalowanych odchyleń standardowych wyznaczonych w kolejnych podokresach sezonowych. Przyjmujemy okres sezonowości \(m=12\) miesięcy oraz przedział poszukiwań parametru \(\lambda\) równy \([-0{,}9;\,2]\). Estymację przeprowadzamy osobno dla każdego węzła hierarchii, wykorzystując wyłącznie dane treningowe.
 
 Aby móc uwzględnić również obserwacje niedodatnie i ograniczyć wpływ
 wartości bliskich zeru, przyjmujemy w wariancie diagnostycznym **minimalny
@@ -138,6 +132,8 @@ standardowego, ale obie wielkości obliczono w skali przekształconej.
 Słabsza zależność może wskazywać na skuteczniejszą stabilizację wahań.
 
 ## Wykresy porównawcze: przed przesunięciem i po przesunięciu
+
+Transformację Boxa–Coxa zastosowano wyłącznie w przypadku modeli należących do rodziny ARIMA oraz ETS. W przypadku metod naiwnych (Naive i Seasonal Naive) odstąpiono od jej zastosowania, ponieważ ich konstrukcja opiera się bezpośrednio na historycznych wartościach szeregu. Zastosowanie transformacji, a następnie transformacji odwrotnej, prowadziłoby do uzyskania identycznych prognoz punktowych.
 
 Na pierwszym wykresie obie linie są wyrażone w **mld USD**. Dzięki temu
 można odczytać dokładnie, jak wyznaczona stała \(c_i\) przesuwa cały

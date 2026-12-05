@@ -6,8 +6,8 @@
 # PARAMETRY | przesunięcie dobieramy osobno dla każdego szeregu
 # tylko na zbiorze treningowym. Nie zmieniamy oryginalnych danych.
 
-if (!requireNamespace("feasts", quietly = TRUE)) {
-  stop("Brakuje pakietu 'feasts'. Zainstaluj go: install.packages('feasts').")
+if (!requireNamespace("forecast", quietly = TRUE)) {
+  stop("Brakuje pakietu 'forecast'. Zainstaluj go: install.packages('forecast').")
 }
 
 minimum_boxcox <- 0.5  # mld USD; próg diagnostyczny, do porównań
@@ -51,9 +51,9 @@ lambda_boxcox <- przesuniete_boxcox |>
       is.finite(sd(wartosc_przesunieta)) &&
       sd(wartosc_przesunieta) > 0
     ) {
-      unname(feasts::guerrero(
-        wartosc_przesunieta,
-        .period = okres_sezonowy,
+      unname(forecast::BoxCox.lambda(
+        ts(wartosc_przesunieta, frequency = okres_sezonowy),
+        method = "guerrero",
         lower = -0.9,
         upper = 2
       ))
