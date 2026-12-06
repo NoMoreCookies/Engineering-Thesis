@@ -3,7 +3,6 @@
 projekt_wczytaj_etap("01_dane", envir = knitr::knit_global())
 ```
 
-
 \newpage
 
 # Dane 
@@ -12,12 +11,10 @@ projekt_wczytaj_etap("01_dane", envir = knitr::knit_global())
 
 `r opis_zrodla` Analiza obejmuje okres od `r miesiac(min(miesiace))`
 do `r miesiac(max(miesiace))`. Obserwacje są miesięczne, a kwoty
-wyrażamy w miliardach USD.
-
+w analizie wyrażono w miliardach USD.
 
 ```{r charakterystyka}
-# PREZENTACJA TABELI | wyświetlamy gotowe wskaźniki bez wyróżniania.
-# Funkcja `tabela_praca` kotwiczy tabelę przy tym miejscu w PDF.
+# Prezentacja charakterystyki zbioru danych.
 
 tabela_praca(
   dane = tabela_charakterystyka,
@@ -28,36 +25,59 @@ tabela_praca(
 )
 ```
 
-Dane źródłowe obejmują 140 obserwacji miesięcznych, od marca 2015 r. do października 2026 r. Dziewięć kodów składowych zagregowano do siedmiu kategorii bazowych, uzyskując łącznie 980 obserwacji na najniższym poziomie hierarchii. Kontrola kompletności nie wykazała brakujących obserwacji dla analizowanych kodów w rozpatrywanym okresie.
+Dane źródłowe zawierają 1400 rekordów obejmujących dziewięć 
+kodów składowych oraz kod 120, reprezentujący opublikowane 
+dochody ogółem i wykorzystywany do kontroli poprawności 
+agregacji. Kody 50, 60 i 70 połączono w kategorię 
+„Ubezpieczenia i emerytury”, uzyskując siedem kategorii 
+bazowych i 980 obserwacji. Kontrola jakości danych wykazała 
+kompletność obserwacji oraz brak wartości brakujących 
+i duplikatów par miesiąc--kod.
 
-Na potrzeby prognozowania hierarchicznego kategorie bazowe przypisano do dwóch grup pośrednich, obejmujących odpowiednio trzy i cztery kategorie.
-Podział ten przyjęto według kryterium ilościowego, dążąc do uzyskania agregatów o zbliżonej skali wpływów, a nie na podstawie podobieństwa ekonomicznego poszczególnych kategorii.
-Suma obu grup wyznacza najwyższy poziom hierarchii, odpowiadający całkowitym dochodom federalnym. Ostatecznie otrzymano strukturę obejmującą 10 szeregów czasowych na trzech poziomach agregacji: ogółem, grup i kategorii bazowych.
+Na potrzeby prognozowania hierarchicznego kategorie bazowe 
+przypisano do dwóch grup pośrednich, obejmujących odpowiednio 
+trzy i cztery kategorie. Podział przyjęto według kryterium 
+ilościowego, dążąc do uzyskania agregatów o zbliżonej skali 
+wpływów, a nie na podstawie podobieństwa ekonomicznego kategorii.
 
+Suma obu grup odpowiada dochodom federalnym ogółem. 
+Ostatecznie otrzymano 10 szeregów czasowych na trzech 
+poziomach agregacji: dochody ogółem, grupy pośrednie 
+oraz kategorie bazowe.
 
 \newpage
 
 ## Podział chronologiczny
 
-
 ```{r podzial}
-# PREZENTACJA PODZIAŁU | zestawiamy okres treningu i walidacji.
-# Tabela jest zakotwiczona w PDF przez `tabela_raportu`.
+# Prezentacja podziału na zbiór treningowy i walidacyjny.
 
 tabela_praca(
   dane = tabela_podział,
-  podpis = "Podział na częśc treningową i walidacyjną",
+  podpis = "Podział na część treningową i walidacyjną",
   miejsca_dz = 0,
   wyroznienie = "brak",
   zrodlo = "Opracowanie własne"
 )
 ```
 
-Zbiór danych podzielono chronologicznie na część treningową obejmującą 128 miesięcy (marzec 2015 r. – październik 2025 r.) oraz część walidacyjną obejmującą ostatnie 12 miesięcy (listopad 2025 r. – październik 2026 r.). Zastosowanie podziału chronologicznego pozwala odtworzyć rzeczywiste warunki prognozowania, w których przewidywane są wartości przyszłe na podstawie wcześniejszych obserwacji.
+Zbiór danych podzielono chronologicznie na część treningową 
+obejmującą 128 miesięcy oraz część walidacyjną obejmującą 
+ostatnie 12 miesięcy. Taki podział pozwala odtworzyć 
+rzeczywiste warunki prognozowania, w których przyszłe wartości 
+przewidywane są na podstawie wcześniejszych obserwacji.
 
-Horyzont walidacji równy 12 miesiącom odpowiada pełnemu cyklowi sezonowemu analizowanych szeregów. Umożliwia to ocenę dokładności prognoz w poszczególnych miesiącach roku, z uwzględnieniem potencjalnych wahań sezonowych. Wszystkie modele dopasowywane są wyłącznie do danych treningowych, natomiast obserwacje z okresu walidacyjnego wykorzystywane są do oceny jakości otrzymanych prognoz. Identyczny podział zastosowano dla wszystkich poziomów hierarchii, zapewniając porównywalność wyników pomiędzy poszczególnymi szeregami i metodami prognozowania.
+Horyzont prognozowania $h = 12$ odpowiada pełnemu rocznemu 
+cyklowi sezonowemu. Modele dopasowywane są wyłącznie na 
+podstawie danych treningowych, natomiast dane walidacyjne 
+służą do oceny dokładności prognoz.
 
-
+Identyczny podział zastosowano dla wszystkich szeregów 
+w hierarchii, zapewniając porównywalność wyników pomiędzy 
+poziomami agregacji i metodami prognozowania.
 
 \newpage
+
+
+
 
