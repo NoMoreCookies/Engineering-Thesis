@@ -1,5 +1,5 @@
 ---
-title: "Projekt inżynierski – moduł 1: Import"
+title: "Projekt inżynierski – moduł 1: Przygotowanie danych"
 subtitle: "Prognozowanie hierarchicznych szeregów czasowych"
 author: "Kacper Szmigielski, Laura Nowak, Szymon Smoła"
 lang: pl
