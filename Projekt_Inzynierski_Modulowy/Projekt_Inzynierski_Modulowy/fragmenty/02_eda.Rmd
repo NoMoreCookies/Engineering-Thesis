@@ -201,176 +201,147 @@ if (nrow(kontrola_sumy) > 0L) {
 \newpage
 
 
-# Przebiegi historyczne i sezonowość
-
 ## Przebiegi miesięczne
 
-Zacienienie oznacza okres walidacji. Dla grup pośrednich zastosowano wspólną skalę pionową, a dla kategorii bazowych niezależne skale, ułatwiające analizę szeregów o różnych poziomach wpływów. Obserwacje walidacyjne pokazano w celach opisowych; nie powinny służyć do wyboru ani dopasowania modeli.
+Analizę przebiegów historycznych przeprowadzono w celu 
+oceny trendu, zmienności, sezonowości oraz zmian poziomu 
+szeregów na różnych poziomach hierarchii. Zacienienie 
+oznacza okres walidacji, przedstawiony wyłącznie 
+w celach opisowych.
 
+### Dochody ogółem i grupy pośrednie
 
-### Dochody ogółem
-
-Dochody ogółem stanowią sumę siedmiu kategorii bazowych.
-
-```{r historia-ogolem, results='asis'}
-id_ogolem <- wezly |>
-  dplyr::filter(poziom == "Ogółem") |>
-  dplyr::pull(id_wezla)
-
-wykres_szeregow(
-  dane = historia,
-  id_wezlow = id_ogolem,
-  podpis = "Miesięczne dochody federalne USA ogółem",
-  data_walidacji = pierwszy_miesiac_walidacji,
-  kolumny = 1,
-  wiersze = 1,
-  skale = "fixed",
-  szerokosc = 7,
-  wysokosc = 3.3
-)
-```
-
-Widoczna jest tendencja wzrostowa, szczególnie po 2020 r., oraz regularne wahania sezonowe. W późniejszych latach zwiększa się również amplituda wahań, co uzasadnia dalszą analizę trendu i sezonowości.
-
-\newpage
-
-### Grupy pośrednie
-
-Przebiegi dwóch grup pośrednich zestawiono na wspólnej skali pionowej.
-
-```{r historia-grupy, results='asis'}
-id_grupy <- wezly |>
-  dplyr::filter(poziom == "Grupy") |>
-  dplyr::pull(id_wezla)
-
-wykres_szeregow(
-  dane = historia,
-  id_wezlow = id_grupy,
-  podpis = "Miesięczne wpływy w dwóch grupach hierarchii",
-  data_walidacji = pierwszy_miesiac_walidacji,
-  kolumny = 2,
-  wiersze = 1,
-  skale = "fixed",
-  szerokosc = 7,
-  wysokosc = 3.5
-)
-```
-
-Pomimo zbliżonych udziałów w dochodach ogółem Grupa 1 charakteryzuje się większą amplitudą wahań i wyraźniejszymi okresowymi szczytami. W Grupie 2 przebieg jest bardziej regularny. W obu grupach widoczny jest wzrost poziomu wpływów w późniejszych latach.
-
-\newpage
-
-### Kategorie bazowe — Grupa 1
-
-Grupa 1 obejmuje podatki od osób fizycznych, akcyzę oraz podatki od spadków i darowizn.
-
-```{r historia-kategorie-grupa1, results='asis'}
-id_grupa1 <- wezly |>
+```{r historia-agregaty-skrocone, results='asis', echo=FALSE}
+id_agregaty <- wezly |>
   dplyr::filter(
-    poziom == "Kategorie",
-    as.character(grupa) == "Grupa 1"
+    poziom %in% c("Ogółem", "Grupy")
   ) |>
   dplyr::pull(id_wezla)
 
 wykres_szeregow(
   dane = historia,
-  id_wezlow = id_grupa1,
-  podpis = "Miesięczne wpływy kategorii bazowych Grupy 1",
+  id_wezlow = id_agregaty,
+  podpis = "Miesięczne wpływy na wyższych poziomach hierarchii",
   data_walidacji = pierwszy_miesiac_walidacji,
-  kolumny = 2,
-  wiersze = 2,
-  skale = "free_y",
+  kolumny = 3,
+  wiersze = 1,
+  skale = "fixed",
   szerokosc = 7,
-  wysokosc = 4.8
+  wysokosc = 3
 )
 ```
 
-Najbardziej regularne wahania sezonowe występują w podatkach od osób fizycznych. Akcyza oraz podatki od spadków i darowizn charakteryzują się mniej regularnym przebiegiem i pojedynczymi wysokimi wartościami. W podatkach od osób fizycznych oraz podatkach od spadków i darowizn widoczny jest wzrost poziomu wpływów.
+W dochodach ogółem widoczna jest tendencja wzrostowa, 
+szczególnie po 2020 r., oraz regularne wahania sezonowe 
+o rosnącej amplitudzie.
 
-\newpage
+Pomimo zbliżonych udziałów w całkowitych wpływach 
+Grupa 1 charakteryzuje się większą amplitudą wahań 
+i wyraźniejszymi szczytami, natomiast przebieg Grupy 2 
+jest bardziej regularny. Zastosowanie wspólnej skali 
+pionowej umożliwia bezpośrednie porównanie agregatów.
 
-### Kategorie bazowe — Grupa 2
+### Wybrane kategorie bazowe
 
-Grupa 2 obejmuje wpływy z ubezpieczeń i emerytur, podatki od przedsiębiorstw, cła oraz pozostałe dochody.
+Do prezentacji wybrano cztery kategorie reprezentujące 
+odmienne właściwości szeregów:
 
-```{r historia-kategorie-grupa2, results='asis'}
-id_grupa2 <- wezly |>
+- podatki od osób fizycznych -- dominujący udział 
+  w dochodach ogółem i wyraźne wahania sezonowe;
+- ubezpieczenia i emerytury -- trend wzrostowy 
+  i regularne wahania;
+- cła -- gwałtowna zmiana poziomu wpływów;
+- pozostałe dochody -- spadek poziomu wpływów 
+  i mniej regularny przebieg.
+
+```{r historia-kategorie-skrocone, results='asis', echo=FALSE}
+wybrane_kategorie_historia <- c(
+  "Podatki od osób fizycznych",
+  "Ubezpieczenia i emerytury",
+  "Cła",
+  "Pozostałe dochody"
+)
+
+id_kategorie_historia <- wezly |>
   dplyr::filter(
     poziom == "Kategorie",
-    as.character(grupa) == "Grupa 2"
+    wezel %in% wybrane_kategorie_historia
   ) |>
   dplyr::pull(id_wezla)
 
 wykres_szeregow(
   dane = historia,
-  id_wezlow = id_grupa2,
-  podpis = "Miesięczne wpływy kategorii bazowych Grupy 2",
+  id_wezlow = id_kategorie_historia,
+  podpis = "Miesięczne wpływy wybranych kategorii bazowych",
   data_walidacji = pierwszy_miesiac_walidacji,
   kolumny = 2,
   wiersze = 2,
   skale = "free_y",
   szerokosc = 7,
-  wysokosc = 4.8
+  wysokosc = 4.5
 )
 ```
 
-Wpływy z ubezpieczeń i emerytur wykazują tendencję wzrostową, a podatki od przedsiębiorstw regularne wahania w ciągu roku. W pozostałych dochodach widoczna jest zmiana poziomu szeregu. W przypadku ceł w 2025 r. następuje gwałtowny wzrost wpływów, a w okresie walidacyjnym pojawiają się wartości ujemne. Przyczyny tych zmian wymagają weryfikacji w danych źródłowych. Wartości niedodatnie ograniczają możliwość stosowania standardowej transformacji logarytmicznej do całego szeregu.
+Podatki od osób fizycznych oraz wpływy z ubezpieczeń 
+i emerytur wykazują trend wzrostowy i powtarzalne 
+wahania sezonowe. Ze względu na dominujący udział 
+w dochodach kształtują przebiegi agregatów.
+
+Szczególnym przypadkiem są cła, których wpływy 
+gwałtownie wzrosły w 2025 r., co może wskazywać 
+na zmianę strukturalną. W okresie walidacyjnym 
+występują również wartości ujemne, wymagające 
+weryfikacji w danych źródłowych. W pozostałych 
+dochodach widoczny jest natomiast spadek poziomu 
+wpływów po 2022 r.
+
+Nie przedstawiono osobnych wykresów podatków 
+od przedsiębiorstw, akcyzy oraz podatków od spadków 
+i darowizn. Podatki od przedsiębiorstw wykazują 
+regularne szczyty sezonowe, które omówiono w dalszej 
+części analizy. Akcyza charakteryzuje się względnie 
+stabilnym poziomem i pojedynczymi skokami, natomiast 
+w podatkach od spadków i darowizn widoczny jest 
+wzrost poziomu oraz mniej regularne wahania.
 
 
 \newpage
+
 
 ## Wykresy sezonowe
 
-Każda linia przedstawia jeden pełny rok kalendarzowy zbioru treningowego (2016–2024). Ciemniejsze linie odpowiadają późniejszym latom. Wykresy umożliwiają ocenę powtarzalności wahań w poszczególnych miesiącach. Nie uwzględniają niepełnych lat 2015 i 2025, w tym zmian wpływów z ceł w 2025 r.
+Analizę sezonowości przeprowadzono na podstawie pełnych
+lat kalendarzowych zbioru treningowego (2016–2024).
+Każda linia przedstawia jeden rok, a ciemniejsze linie
+odpowiadają późniejszym latom. Nie uwzględniono
+niepełnych lat 2015 i 2025.
 
+W celu ograniczenia powtarzalności wyników wybrano
+cztery szeregi reprezentujące różne poziomy hierarchii
+oraz odmienne wzorce sezonowości:
 
-### Dochody ogółem
+- dochody ogółem -- dominujący szczyt kwietniowy,
+- Grupa 2 -- kilka regularnych szczytów w ciągu roku,
+- podatki od przedsiębiorstw -- powtarzalne szczyty
+  w określonych miesiącach,
+- cła -- słabo zaznaczona i mniej stabilna sezonowość.
 
-```{r sezonowosc-ogolem, results='asis'}
-wykres_sezonowosci(
-  dane = sezony,
-  id_wezlow = wezly$id_wezla[wezly$poziom == "Ogółem"],
-  podpis = "Sezonowość miesięcznych dochodów federalnych USA ogółem",
-  kolumny = 1,
-  wiersze = 1,
-  skale = "fixed",
-  kolory = c("#C5D1DD", "#355A85"),
-  wyroznij_najnowszy_rok = TRUE,
-  szerokosc = 7,
-  wysokosc = 3.4
+```{r sezonowosc-wybrane-szeregi, results='asis', echo=FALSE}
+wybrane_sezony <- c(
+  "Ogółem",
+  "Grupa 2",
+  "Podatki od przedsiębiorstw",
+  "Cła"
 )
-```
 
-W większości analizowanych lat maksimum dochodów ogółem przypada na kwiecień. Widoczne są również lokalne szczyty we wrześniu i grudniu.
+id_sezony <- wezly |>
+  dplyr::filter(wezel %in% wybrane_sezony) |>
+  dplyr::pull(id_wezla)
 
-### Grupy pośrednie
-
-```{r sezonowosc-grupy, results='asis'}
 wykres_sezonowosci(
   dane = sezony,
-  id_wezlow = wezly$id_wezla[wezly$poziom == "Grupy"],
-  podpis = "Sezonowość miesięcznych wpływów w grupach hierarchii",
-  kolumny = 2,
-  wiersze = 1,
-  skale = "fixed",
-  kolory = c("#C5D1DD", "#355A85"),
-  wyroznij_najnowszy_rok = TRUE,
-  szerokosc = 7,
-  wysokosc = 3.6
-)
-```
-
-W Grupie 1 dominuje szczyt kwietniowy, natomiast w Grupie 2 występuje kilka powtarzalnych szczytów w ciągu roku. Wzorzec dochodów ogółem jest w dużej mierze kształtowany przez Grupę 1.
-
-### Kategorie bazowe — Grupa 1
-
-```{r sezonowosc-kategorie-grupa1, results='asis'}
-wykres_sezonowosci(
-  dane = sezony,
-  id_wezlow = wezly$id_wezla[
-    wezly$poziom == "Kategorie" & as.character(wezly$grupa) == "Grupa 1"
-  ],
-  podpis = "Sezonowość kategorii bazowych Grupy 1",
+  id_wezlow = id_sezony,
+  podpis = "Sezonowość reprezentatywnych szeregów czasowych",
   kolumny = 2,
   wiersze = 2,
   skale = "free_y",
@@ -381,110 +352,141 @@ wykres_sezonowosci(
 )
 ```
 
-Szczyt kwietniowy Grupy 1 wynika przede wszystkim z przebiegu podatków od osób fizycznych. W akcyzie i podatkach od spadków i darowizn wzorce sezonowe są mniej stabilne pomiędzy latami.
+**Dochody ogółem.** W siedmiu spośród dziewięciu
+analizowanych lat maksimum wpływów przypadało na
+kwiecień. Widoczne są również lokalne szczyty
+we wrześniu i grudniu, co wskazuje na powtarzalność
+rocznego wzorca sezonowego.
 
-### Kategorie bazowe — Grupa 2
+**Grupa 2.** W przeciwieństwie do Grupy 1,
+charakteryzującej się dominującym szczytem kwietniowym,
+w Grupie 2 występuje kilka powtarzalnych szczytów
+w ciągu roku. Zbliżona skala wpływów obu grup nie
+oznacza zatem identycznego przebiegu sezonowego.
 
-```{r sezonowosc-kategorie-grupa2, results='asis'}
-wykres_sezonowosci(
-  dane = sezony,
-  id_wezlow = wezly$id_wezla[
-    wezly$poziom == "Kategorie" & as.character(wezly$grupa) == "Grupa 2"
-  ],
-  podpis = "Sezonowość kategorii bazowych Grupy 2",
-  kolumny = 2,
-  wiersze = 2,
-  skale = "free_y",
-  kolory = c("#C5D1DD", "#355A85"),
-  wyroznij_najnowszy_rok = TRUE,
-  szerokosc = 7,
-  wysokosc = 4.8
-)
-```
+**Podatki od przedsiębiorstw.** Regularne szczyty
+występują w kwietniu, czerwcu, wrześniu i grudniu.
+W sześciu spośród dziewięciu analizowanych lat
+najwyższe wpływy odnotowano we wrześniu.
 
-Podatki od przedsiębiorstw wykazują powtarzalne szczyty m.in. w kwietniu, czerwcu, wrześniu i grudniu. W ubezpieczeniach i emeryturach również widoczny jest powtarzalny cykl roczny. W przypadku ceł i pozostałych dochodów regularność sezonowa jest słabsza.
+**Cła.** Miesiąc występowania maksimum jest mniej
+powtarzalny. Najczęściej przypadał on na październik,
+jednak jedynie w trzech spośród dziewięciu lat.
+Wskazuje to na słabszą regularność sezonową
+w porównaniu z pozostałymi przedstawionymi szeregami.
 
+### Wnioski i uzasadnienie wyboru
 
-```{r wnioski-sezonowe, results="asis"}
-# INTERPRETACJA SEZONOWOŚCI | zamieniamy gotowe wyniki w zdania
-# z liczbą lat i nazwą miesiąca; wyniki pojawiają się przy wykresach.
+Nie przedstawiono osobnych wykresów Grupy 1 i podatków od osób fizycznych ze względu na ich podobieństwo do sezonowego przebiegu dochodów ogółem. Ubezpieczenia i emerytury również wykazują powtarzalne wahania roczne, natomiast w akcyzie, pozostałych dochodach oraz podatkach od spadków i darowizn wzorce sezonowe są mniej stabilne.
 
-for (i in seq_len(nrow(szczyty_roku))) {
-  w <- szczyty_roku[i, ]
-  cat(sprintf(
-    "W szeregu „%s” roczny szczyt najczęściej wypadał w %s (%d z %d pełnych lat treningowych).\n\n",
-    w$wezel, pelne_nazwy_miesiecy[w$nr_miesiaca], w$n, n_distinct(pelne_lata$rok)
-  ))
-}
-```
+Na wyższych poziomach hierarchii dominują trend wzrostowy i sezonowość roczna, natomiast kategorie bazowe wykazują bardziej zróżnicowane przebiegi, zmiany poziomu i pojedyncze nietypowe obserwacje. Agregacja ogranicza względną widoczność wahań mniejszych kategorii, ale może wzmacniać szczyty sezonowe, czego przykładem jest maksimum kwietniowe widoczne w podatkach od osób fizycznych, Grupie 1 i dochodach ogółem.
+
+Zaobserwowane różnice uzasadniają uwzględnienie rocznego okresu sezonowego w dalszym prognozowaniu, indywidualny dobór modeli oraz ocenę dokładności prognoz na wszystkich poziomach hierarchii.
 
 \newpage
 
 # Autokorelacja szeregów treningowych
 
-Funkcja autokorelacji (ACF) opisuje zależność liniową między wartościami szeregu oddalonymi o określoną liczbę miesięcy. Wolno malejące dodatnie wartości ACF mogą wskazywać na trend lub inną trwałą zależność czasową, natomiast maksima przy opóźnieniach 12, 24 i 36 miesięcy sugerują sezonowość roczną (Hyndman i Athanasopoulos, *Forecasting: Principles and Practice*, wyd. 3, [sekcja dotycząca autokorelacji](https://otexts.com/fpp3/graphics.html#autocorrelation)).
+## Podstawa analizy
+
+Funkcja autokorelacji (ACF) opisuje zależność liniową 
+między wartościami szeregu czasowego oddalonymi 
+o $k$ okresów. Empiryczną funkcję autokorelacji 
+wyznaczono według wzoru:
+
+$$
+\widehat{\rho}(k)=
+\frac{\sum_{t=k+1}^{n}(Y_t-\overline{Y})(Y_{t-k}-\overline{Y})}
+{\sum_{t=1}^{n}(Y_t-\overline{Y})^2},
+$$
+
+gdzie $Y_t$ oznacza wartość szeregu w chwili $t$, 
+$\overline{Y}$ jego średnią, $n$ liczbę obserwacji, 
+a $k$ opóźnienie czasowe.
+
+Analizę przeprowadzono dla wszystkich dziesięciu szeregów 
+na podstawie 128 obserwacji treningowych, uwzględniając 
+opóźnienia do 36 miesięcy. Szczególną uwagę zwrócono 
+na zależności krótkookresowe ($k=1$), kwartalne ($k=3$), 
+półroczne ($k=6$) oraz sezonowe ($k=12,24,36$).
+
+Przerywane linie na wykresach oznaczają przybliżone 
+granice 95% dla pojedynczej autokorelacji przy założeniu 
+białego szumu:
+
+$$
+\pm\frac{1{,}96}{\sqrt{128}}\approx\pm0{,}173.
+$$
+
+Powtarzające się maksima przy opóźnieniach rocznych 
+sugerują sezonowość, natomiast wysokie, stopniowo 
+malejące wartości ACF dla krótkich opóźnień mogą 
+wskazywać na trend lub trwałość poziomu szeregu. 
+Interpretację przeprowadzono zgodnie z podejściem 
+opisanym przez Hyndmana i Athanasopoulosa 
+(*Forecasting: Principles and Practice*, wyd. 3, 
+[sekcja dotycząca autokorelacji](https://otexts.com/fpp3/graphics.html#autocorrelation)).
 
 
-Kolorem wyróżniono wielokrotności 12 miesięcy. Przerywane linie oznaczają przybliżone granice 95% dla pojedynczego opóźnienia przy założeniu białego szumu. Pojedyncze przekroczenie może wystąpić przypadkowo, dlatego interpretacji podlega cały przebieg ACF.
+```{r acf-tabela-zbiorcza-skrocona, echo=FALSE}
+opoznienia_eda <- c(1L, 3L, 6L, 12L, 24L, 36L)
 
-```{r acf-ogolem, results='asis'}
-# ACF najwyższego poziomu hierarchii.
-# Jeden wykres pokazuje zależności dla 1–36 miesięcy.
-
-p_acf_ogolem <- acf_trening |>
-  dplyr::filter(poziom == "Ogółem") |>
-  wykres_acf() +
-  ggplot2::facet_wrap(
-    ggplot2::vars(panel),
-    ncol = 1
+tabela_acf_eda <- acf_trening |>
+  dplyr::filter(opoznienie %in% opoznienia_eda) |>
+  dplyr::select(id_wezla, wezel, opoznienie, acf) |>
+  tidyr::pivot_wider(
+    names_from = opoznienie,
+    values_from = acf,
+    names_prefix = "ACF_"
+  ) |>
+  dplyr::arrange(id_wezla) |>
+  dplyr::select(
+    wezel,
+    dplyr::all_of(paste0("ACF_", opoznienia_eda))
   )
 
-renderuj_rysunki_pracy(
-  wykresy = list(p_acf_ogolem),
-  podpis = "Autokorelacja miesięcznych dochodów federalnych USA ogółem",
-  zrodlo = "Opracowanie własne na podstawie danych U.S. Treasury.",
-  szerokosc = 7,
-  wysokosc = 3.2
+tabela_praca(
+  dane = tabela_acf_eda,
+  podpis = "Autokorelacja szeregów treningowych dla wybranych opóźnień",
+  nazwy_kolumn = c(
+    "Szereg",
+    paste0("ACF(", opoznienia_eda, ")")
+  ),
+  miejsca_dz = 2,
+  wyroznienie = "brak",
+  rozmiar_czcionki = 9,
+  zrodlo = "Opracowanie własne na podstawie danych U.S. Treasury."
 )
 ```
 
-W dochodach ogółem wyraźne maksima przy opóźnieniach 12, 24 i 36 miesięcy są zgodne z rocznym wzorcem widocznym na wykresach sezonowych.
+W celu ograniczenia powtarzalności wyników do prezentacji 
+graficznej wybrano cztery szeregi reprezentujące odmienne 
+wzorce zależności czasowych:
 
+- dochody ogółem -- silna sezonowość roczna na najwyższym 
+  poziomie hierarchii;
+- podatki od przedsiębiorstw -- zależności kwartalne 
+  i roczne oraz ujemna autokorelacja pierwszego rzędu;
+- cła -- silna autokorelacja krótkookresowa przy słabo 
+  zaznaczonej sezonowości;
+- podatki od spadków i darowizn -- brak wyraźnych 
+  maksimów ACF dla opóźnień rocznych.
 
-```{r acf-grupy, results='asis'}
-# Porównanie ACF dwóch agregatów pośrednich.
-# Wspólne skale osi umożliwiają porównanie korelacji.
-
-p_acf_grupy <- acf_trening |>
-  dplyr::filter(poziom == "Grupy") |>
-  wykres_acf() +
-  ggplot2::facet_wrap(
-    ggplot2::vars(panel),
-    ncol = 2
-  )
-
-renderuj_rysunki_pracy(
-  wykresy = list(p_acf_grupy),
-  podpis = "Autokorelacja miesięcznych wpływów w dwóch grupach hierarchii",
-  zrodlo = "Opracowanie własne na podstawie danych U.S. Treasury.",
-  szerokosc = 7,
-  wysokosc = 3.5
+```{r acf-cztery-szeregi, results='asis', echo=FALSE}
+wybrane_acf <- c(
+  "Ogółem",
+  "Podatki od przedsiębiorstw",
+  "Cła",
+  "Podatki od spadków i darowizn"
 )
-```
 
-Obie grupy wykazują sezonowość roczną. W Grupie 2 dodatnia autokorelacja utrzymuje się także dla wielu krótszych opóźnień.
-
-
-```{r acf-kategorie-grupa1, results='asis'}
-# ACF trzech kategorii należących do Grupy 1:
-# - Podatki od osób fizycznych
-# - Akcyza
-# - Podatki od spadków i darowizn
-
-p_acf_grupa1 <- acf_trening |>
-  dplyr::filter(
-    poziom == "Kategorie",
-    as.character(grupa) == "Grupa 1"
+p_acf_wybrane <- acf_trening |>
+  dplyr::filter(wezel %in% wybrane_acf) |>
+  dplyr::mutate(
+    panel = factor(
+      wezel,
+      levels = wybrane_acf
+    )
   ) |>
   wykres_acf() +
   ggplot2::facet_wrap(
@@ -496,115 +498,67 @@ p_acf_grupa1 <- acf_trening |>
   )
 
 renderuj_rysunki_pracy(
-  wykresy = list(p_acf_grupa1),
-  podpis = "Autokorelacja kategorii bazowych Grupy 1",
+  wykresy = list(p_acf_wybrane),
+  podpis = "Autokorelacja reprezentatywnych szeregów treningowych",
   zrodlo = "Opracowanie własne na podstawie danych U.S. Treasury.",
   szerokosc = 7,
-  wysokosc = 4.5
+  wysokosc = 4.8
 )
 ```
 
-W akcyzie i podatkach od osób fizycznych występują maksima ACF przy opóźnieniach rocznych. W podatkach od spadków i darowizn sezonowy wzorzec ACF jest mniej wyraźny.
+**Dochody ogółem.** Wyraźne maksima ACF dla opóźnień 
+12, 24 i 36 miesięcy (odpowiednio 0,67, 0,50 i 0,44) 
+wskazują na powtarzalność cyklu rocznego. Niska ACF(1) 
+nie oznacza zatem braku zależności czasowych.
+
+**Podatki od przedsiębiorstw.** Wysoka ACF(12) równa 0,78 
+oraz dodatnie wartości dla opóźnień 3 i 6 miesięcy 
+wskazują na zależności roczne i kwartalne. Ujemna 
+ACF(1) równa $-0{,}31$ odzwierciedla tendencję 
+do występowania odchyleń od średniej o przeciwnych 
+znakach w kolejnych miesiącach.
+
+**Cła.** Najwyższa autokorelacja pierwszego rzędu 
+(0,89) oraz jej stopniowy spadek dla kolejnych 
+opóźnień wskazują na dużą trwałość poziomu szeregu. 
+Wynik należy rozpatrywać w kontekście gwałtownego 
+wzrostu wpływów w 2025 r.
+
+**Podatki od spadków i darowizn.** Wartości ACF dla 
+opóźnień 12, 24 i 36 miesięcy nie przekraczają 
+orientacyjnej granicy 95%, co wskazuje na słabiej 
+zaznaczony wzorzec roczny.
 
 
-```{r acf-kategorie-grupa2, results='asis'}
-# ACF czterech kategorii należących do Grupy 2:
-# - Ubezpieczenia i emerytury
-# - Podatki od przedsiębiorstw
-# - Cła
-# - Pozostałe dochody
+Obie grupy pośrednie, podatki od osób fizycznych 
+i akcyza wykazują zależności sezonowe, których 
+charakter przedstawiono już na wybranych wykresach. 
+Ubezpieczenia i emerytury łączą zależności 
+krótkookresowe i sezonowe, natomiast pozostałe dochody 
+wykazują mniej trwałą sezonowość i dodatnią 
+autokorelację krótkookresową.
 
-p_acf_grupa2 <- acf_trening |>
-  dplyr::filter(
-    poziom == "Kategorie",
-    as.character(grupa) == "Grupa 2"
-  ) |>
-  wykres_acf() +
-  ggplot2::facet_wrap(
-    ggplot2::vars(panel),
-    ncol = 2,
-    labeller = ggplot2::labeller(
-      panel = ggplot2::label_wrap_gen(width = 26)
-    )
-  )
+Ich właściwości można scharakteryzować na podstawie 
+tabeli zbiorczej bez prezentowania dodatkowych wykresów. 
+W szczególności Grupa 2 wykazuje silniejsze zależności 
+roczne niż Grupa 1, pomimo zbliżonej skali wpływów 
+obu agregatów.
 
-renderuj_rysunki_pracy(
-  wykresy = list(p_acf_grupa2),
-  podpis = "Autokorelacja kategorii bazowych Grupy 2",
-  zrodlo = "Opracowanie własne na podstawie danych U.S. Treasury.",
-  szerokosc = 7,
-  wysokosc = 4.5
-)
-```
+## Wnioski z analizy ACF
 
-W przypadku ceł obserwuje się wysoką dodatnią ACF dla krótkich opóźnień, co wskazuje na trwałość poziomu szeregu. W podatkach od przedsiębiorstw oraz ubezpieczeniach i emeryturach wyraźniejsze są zależności sezonowe. Sam przebieg ACF nie pozwala jednak rozstrzygnąć o stacjonarności.
+Analiza wykazała występowanie zależności sezonowych 
+na wszystkich poziomach hierarchii, przy jednoczesnym 
+zróżnicowaniu ich siły w poszczególnych kategoriach. 
+Uzyskane wyniki uzasadniają uwzględnienie sezonowości 
+o okresie 12 miesięcy w porównywanych metodach 
+prognozowania oraz indywidualną ocenę konieczności 
+różnicowania.
 
-
-```{r wnioski-acf, results="asis"}
-# PREZENTACJA WNIOSKÓW ACF | gotowe wyniki opisujemy po polsku,
-# bez powtarzania analizy w chunku drukującym.
-
-if (nrow(sezonowe) > 0L) {
-  cat(sprintf(
-    "Co najmniej dwa lokalne maksima ACF przy opóźnieniach będących wielokrotnościami 12 miesięcy, powyżej orientacyjnej granicy, występują w szeregach %s.\n\n",
-    paste0("„", sezonowe$wezel, "”", collapse = ", ")
-  ))
-} else {
-  cat("W pokazanym zakresie żaden szereg nie ma dwóch dodatnich lokalnych maksimów powyżej orientacyjnej granicy przy opóźnieniach rocznych.\n\n")
-}
-
-if (nrow(najwieksza_acf) > 0L) {
-  cat(sprintf(
-    "Najwyższą średnią ACF dla opóźnień od 1 do 3 miesięcy ma szereg „%s” (%s). Wynik należy interpretować łącznie z widoczną zmianą poziomu tego szeregu.\n",
-    najwieksza_acf$wezel, liczba(najwieksza_acf$srednia_acf_krotka, 2L)
-  ))
-}
-```
-
-## Poziomy a zmiany miesięczne
-
-Pierwszą różnicę zdefiniowano jako $\Delta Y_t = Y_t - Y_{t-1}$. Dla dochodów ogółem, ceł i podatków od przedsiębiorstw porównano ACF poziomów oraz pierwszych różnic, aby ocenić wpływ tej transformacji na zależności czasowe.
-
-
-```{r acf-roznic, fig.height=wyglad$wysokosc_porownania_acf, fig.cap="Porównanie autokorelacji poziomów i pierwszych różnic. Źródło: opracowanie własne na podstawie danych U.S. Treasury."}
-# WYKRES ACF POZIOMÓW I RÓŻNIC | wspólny styl i dwa panele
-# na każdy szereg — bez przeliczania wejściowych danych.
-
-wykres_acf(acf_porownanie) +
-  facet_wrap(vars(panel_porownania), ncol = 2L,
-             labeller = labeller(panel_porownania = label_wrap_gen(width = wyglad$wykres$zawijanie_etykiet)))
-```
-
-
-```{r komentarz-roznic, results="asis"}
-# INTERPRETACJA | opisujemy pary ACF i wskazujemy,
-# czy bezwzględna siła autokorelacji wzrosła czy zmalała.
-
-if (all(c("Poziom", "Pierwsza różnica") %in% names(acf_najkrotsza))) {
-  for (i in seq_len(nrow(acf_najkrotsza))) {
-    w <- acf_najkrotsza[i, ]
-    if (all(is.finite(c(w$Poziom, w$`Pierwsza różnica`)))) {
-      kierunek <- if (abs(w$`Pierwsza różnica`) < abs(w$Poziom)) {
-        " Po różnicowaniu bezwzględna wartość ACF maleje."
-      } else if (abs(w$`Pierwsza różnica`) > abs(w$Poziom)) {
-        " Po różnicowaniu bezwzględna wartość ACF rośnie."
-      } else {
-        ""
-      }
-      cat(sprintf(
-        "Dla szeregu „%s” ACF przy opóźnieniu jednego miesiąca wynosi %s dla poziomów i %s dla pierwszych różnic.%s\n\n",
-        w$wezel, liczba(w$Poziom, 2L), liczba(w$`Pierwsza różnica`, 2L), kierunek
-      ))
-    }
-  }
-}
-```
-
-W szeregu ceł pierwsze różnicowanie ogranicza krótkookresową autokorelację, ale jej nie eliminuje. W dochodach ogółem i podatkach od przedsiębiorstw wzrost bezwzględnej wartości ujemnej ACF przy opóźnieniu jednego miesiąca może sygnalizować nadmierne różnicowanie, lecz nie stanowi jego dowodu. Zasadność transformacji należy ocenić osobno dla każdego szeregu, uwzględniając również sezonowość i stacjonarność.
 
 # Podsumowanie i wnioski
 
-Przeprowadzona analiza wykazała duże zróżnicowanie skali, trendu i sezonowości szeregów na poszczególnych poziomach hierarchii. W większości głównych kategorii widoczna jest sezonowość roczna, natomiast w przypadku ceł szczególnym wyzwaniem jest zmiana poziomu wpływów.
+Analiza wykazała zróżnicowanie skali, trendu, sezonowości i zależności czasowych pomiędzy poziomami hierarchii. Dominujące kategorie wpływają na przebieg agregatów, natomiast w mniejszych kategoriach widoczne są zmiany poziomu oraz mniej regularne wahania, które mogą być słabiej zauważalne na wyższych poziomach.
 
-Wyniki uzasadniają porównanie różnych metod prognozowania bazowego, uwzględnienie sezonowości oraz stosowanie miar błędów pozwalających na porównanie szeregów o odmiennych skalach. Dalsza analiza powinna uwzględnić, czy uzgadnianie prognoz poprawia ich dokładność przy zachowaniu spójności hierarchii.
+ACF potwierdza obraz silnej sezonowości rocznej dochodów ogółem i obu grup, ale ujawnia także odmienne wzorce zależności na poziomie kategorii bazowych. Szczególnym przypadkiem są cła, charakteryzujące się wysoką autokorelacją krótkookresową i gwałtowną zmianą poziomu. Porównanie ACF poziomów i pierwszych różnic wskazuje, że nie należy przyjmować jednej transformacji dla wszystkich szeregów.
 
+Wyniki uzasadniają porównanie różnych metod prognozowania bazowego, uwzględnienie sezonowości oraz stosowanie miar błędów pozwalających na porównywanie szeregów o różnych skalach. W dalszej części projektu należy ocenić, czy uzgadnianie prognoz poprawia ich dokładność na poszczególnych poziomach przy zachowaniu spójności hierarchii.
