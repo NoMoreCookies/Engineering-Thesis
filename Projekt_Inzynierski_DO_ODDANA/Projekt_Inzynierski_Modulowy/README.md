@@ -10,7 +10,7 @@
 | 00_wstep | — | `sekcje/00_wstep.Rmd` | — | Wprowadzenie, cele, pytania badawcze i zakres pracy |
 | 01_dane | `obliczenia/01_dane.R` | `sekcje/01_dane.Rmd` | `cache/01_dane.rds` | Import, kontrola kompletności, hierarchia, podział trening/walidacja |
 | 02_eda | `obliczenia/02_eda.R` | `sekcje/02_eda.Rmd` | `cache/02_eda.rds` | Struktura dochodów, sezonowość, historia, ACF, wnioski |
-| 03_boxcox | `obliczenia/03_boxcox.R` | `sekcje/03_boxcox.Rmd` | `cache/03_boxcox.rds` | Przesunięcie minimum do 0,5; estymacja Guerrero i diagnostyka |
+| 03_boxcox | `obliczenia/03_boxcox.R` | `sekcje/03_boxcox.Rmd` | `cache/03_boxcox.rds` | Wybór skali dla ETS i ARIMA według MASE i prognozy mieszane |
 | 04_prognozy_bazowe | `obliczenia/04_prognozy_bazowe.R` | `sekcje/04_prognozy_bazowe.Rmd` | `cache/04_prognozy_bazowe.rds` | Naive, SNaive, ETS, ARIMA – modele i ocena |
 | 05_prognozy_boxcox | `obliczenia/05_prognozy_boxcox.R` | `sekcje/05_prognozy_boxcox.Rmd` | `cache/05_prognozy_boxcox.rds` | ETS_BC i ARIMA_BC, transformacja odwrotna, metryki |
 | 06_uzgadnianie | `obliczenia/06_uzgadnianie.R` | `sekcje/06_uzgadnianie.Rmd` | `cache/06_uzgadnianie.rds` | BU, TD, MO, OLS, WLS, MinT, MIX |
@@ -31,7 +31,7 @@ Dodatkowo:
 
 1. Rozpakuj cały ZIP do **jednego katalogu** (nie otwieraj modułów bez rozpakowania).
 2. Otwórz `Projekt_Inzynierski.Rproj` w RStudio.
-3. Skopiuj źródłowy CSV do `DANE/DANE_FINANSOWE.csv` (lub zmień `plik_danych` w `R/parametry.R`). Plik CSV nie został dołączony, ponieważ nie był dostępny podczas migracji.
+3. Dane są w `DANE/DANE_FINANSOWE.csv`. Inną ścieżkę można ustawić w `R/parametry.R`.
 4. Zainstaluj potrzebne pakiety: `Rscript instaluj_pakiety.R`. Do PDF dodatkowo potrzebujesz XeLaTeX i czcionki EB Garamond.
 5. Otwórz Terminal w RStudio i wykonaj:
 
@@ -106,9 +106,11 @@ Wyjście: `historia`, `pelne_lata`, `udzialy`, `sezony`, `acf_trening` i dane do
 Kontrola: tylko pełne lata w odpowiednich analizach, właściwe jednostki i okres treningowy.
 
 ### 03 — Box-Cox
-Wejście: `trening`, `z_panelami`, `pelne_lata`.
-Wyjście: `parametry_boxcox` (przesunięcia i Guerrero), `dane_boxcox`, tabele/diagnostyka i wykresy.
-Kontrola: minimum przesunięte >= 0,5 w treningu, wszystkie `lambda` skończone, brak dostępu do `walidacja` podczas estymacji.
+Uruchom `Rscript uruchom.R render 03` z katalogu projektu. Polecenie przelicza potrzebne etapy i zapisuje PDF w `wyniki/03_boxcox.pdf`. Git śledzi kopię w `sekcje/03_boxcox.pdf`. Po kompilacji odtwórz ją w PowerShell poleceniem `Copy-Item -LiteralPath wyniki/03_boxcox.pdf -Destination sekcje/03_boxcox.pdf -Force`.
+
+Na ostatnich 12 miesiącach treningu porównujemy MASE bez transformacji i z transformacją. Na wcześniejszych danych dobieramy przesunięcie do minimum 0,5 mld USD i parametr λ z przedziału [0, 1] metodą Guerrero. Na obu skalach pakiet `forecast` dobiera modele osobno przez `ets(additive.only = TRUE)` i `auto.arima(seasonal = TRUE, stepwise = TRUE, approximation = FALSE)`. Przy remisie pozostaje skala pierwotna.
+
+Po wyborze skali ponownie dopasowujemy modele na pełnym treningu. W `cache/03_boxcox.rds` znajdują się m.in. `bc_decyzje`, `bc_prognozy_finalne`, `parametry_boxcox` i `dane_boxcox`. Moduły 04–06 nadal dopasowują własne modele i nie korzystają z `bc_prognozy_finalne`.
 
 ### 04 — Modele bazowe
 Wejście: `trening`, `walidacja`.
