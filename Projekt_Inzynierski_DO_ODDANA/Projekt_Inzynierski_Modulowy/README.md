@@ -9,7 +9,7 @@
 |---|---|---|---|---|
 | 00_wstep | — | `sekcje/00_wstep.Rmd` | — | Wprowadzenie, cele, pytania badawcze i zakres pracy |
 | 01_dane | `obliczenia/01_dane.R` | `sekcje/01_dane.Rmd` | `cache/01_dane.rds` | Import, kontrola kompletności, hierarchia, podział trening/walidacja |
-| 02_eda | `obliczenia/02_eda.R` | `sekcje/02_eda.Rmd` | `cache/02_eda.rds` | Struktura dochodów, sezonowość, historia, ACF, wnioski |
+| 02_eda | `obliczenia/02_eda.R` | `sekcje/02_eda.Rmd` | `cache/02_eda.rds` | Struktura dochodów i pełna hierarchia; pary wykresów historii i sezonowości dla 7 wybranych szeregów, interpretacje |
 | 03_boxcox | `obliczenia/03_boxcox.R` | `sekcje/03_boxcox.Rmd` | `cache/03_boxcox.rds` | Przesunięcie minimum do 0,5; estymacja Guerrero i diagnostyka |
 | 04_prognozy_bazowe | `obliczenia/04_prognozy_bazowe.R` | `sekcje/04_prognozy_bazowe.Rmd` | `cache/04_prognozy_bazowe.rds` | Naive, SNaive, ETS, ARIMA – modele i ocena |
 | 05_prognozy_boxcox | `obliczenia/05_prognozy_boxcox.R` | `sekcje/05_prognozy_boxcox.Rmd` | `cache/05_prognozy_boxcox.rds` | ETS_BC i ARIMA_BC, transformacja odwrotna, metryki |
@@ -105,6 +105,14 @@ Wejście: wynik etapu 01.
 Wyjście: `historia`, `pelne_lata`, `udzialy`, `sezony`, `acf_trening` i dane do wykresów/wniosków.
 Kontrola: tylko pełne lata w odpowiednich analizach, właściwe jednostki i okres treningowy.
 
+Raport pokazuje pary wykresów przebiegu i sezonowości dla dochodów ogółem,
+obu grup, podatków od osób fizycznych, ubezpieczeń i emerytur, podatków od
+przedsiębiorstw oraz ceł. Akcyza, podatki od spadków i darowizn oraz pozostałe
+dochody pozostają w danych, schemacie hierarchii i wszystkich eksperymentach.
+ACF i porównania pierwszych różnic pozostają w cache, ale nie są prezentowane
+w module EDA. Układ par korzysta z istniejących funkcji wykresów oraz pakietu
+`patchwork`, bez zmiany kodu obliczeniowego.
+
 ### 03 — Box-Cox
 Wejście: `trening`, `z_panelami`, `pelne_lata`.
 Wyjście: `parametry_boxcox` (przesunięcia i Guerrero), `dane_boxcox`, tabele/diagnostyka i wykresy.
@@ -159,7 +167,7 @@ Każdy etap zapisuje **pełny stan R** po wykonaniu obliczeń w `cache/XX_nazwa.
 
 ## 7. Wymagania i ograniczenia
 
-Pakiety R (co najmniej): `rmarkdown`, `knitr`, `dplyr`, `tidyr`, `tibble`, `readr`, `ggplot2`, `tsibble`, `fable`, `fabletools`, `feasts`, `corpcor`, `stringr`, `scales`, `kableExtra`, `grid`.
+Pakiety R (co najmniej): `rmarkdown`, `knitr`, `dplyr`, `tidyr`, `tibble`, `readr`, `ggplot2`, `patchwork`, `tsibble`, `fable`, `fabletools`, `feasts`, `corpcor`, `stringr`, `scales`, `kableExtra`, `grid`.
 Do PDF: instalacja LaTeX obsługująca XeLaTeX i font **EB Garamond**. Na Windows sprawdź, czy font jest zainstalowany.
 
 **WERYFIKACJA:** struktura źródłowego Rmd i przeniesionych chunków została skontrolowana automatycznie w Pythonie. W tej sesji nie ma `Rscript`, a źródłowy CSV nie został przesłany: nie udało się wykonać estymacji modeli, testów uruchomieniowych ani Knit PDF.

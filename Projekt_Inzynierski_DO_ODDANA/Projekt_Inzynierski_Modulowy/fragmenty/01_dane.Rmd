@@ -31,7 +31,7 @@ tabela_praca(
 Dane źródłowe obejmują 140 obserwacji miesięcznych, od marca 2015 r. do października 2026 r. Dziewięć kodów składowych zagregowano do siedmiu kategorii bazowych, uzyskując łącznie 980 obserwacji na najniższym poziomie hierarchii. Kontrola kompletności nie wykazała brakujących obserwacji dla analizowanych kodów w rozpatrywanym okresie.
 
 Na potrzeby prognozowania hierarchicznego kategorie bazowe przypisano do dwóch grup pośrednich, obejmujących odpowiednio trzy i cztery kategorie.
-Podział ten przyjęto według kryterium ilościowego, dążąc do uzyskania agregatów o zbliżonej skali wpływów, a nie na podstawie podobieństwa ekonomicznego poszczególnych kategorii.
+Podział ten przyjęto według kryterium ilościowego, dążąc do uzyskania agregatów o zbliżonej skali wpływów.
 Suma obu grup wyznacza najwyższy poziom hierarchii, odpowiadający całkowitym dochodom federalnym. Ostatecznie otrzymano strukturę obejmującą 10 szeregów czasowych na trzech poziomach agregacji: ogółem, grup i kategorii bazowych.
 
 
@@ -55,7 +55,7 @@ tabela_praca(
 
 Zbiór danych podzielono chronologicznie na część treningową obejmującą 128 miesięcy (marzec 2015 r. – październik 2025 r.) oraz część walidacyjną obejmującą ostatnie 12 miesięcy (listopad 2025 r. – październik 2026 r.). Zastosowanie podziału chronologicznego pozwala odtworzyć rzeczywiste warunki prognozowania, w których przewidywane są wartości przyszłe na podstawie wcześniejszych obserwacji.
 
-Horyzont walidacji równy 12 miesiącom odpowiada pełnemu cyklowi sezonowemu analizowanych szeregów. Umożliwia to ocenę dokładności prognoz w poszczególnych miesiącach roku, z uwzględnieniem potencjalnych wahań sezonowych. Wszystkie modele dopasowywane są wyłącznie do danych treningowych, natomiast obserwacje z okresu walidacyjnego wykorzystywane są do oceny jakości otrzymanych prognoz. Identyczny podział zastosowano dla wszystkich poziomów hierarchii, zapewniając porównywalność wyników pomiędzy poszczególnymi szeregami i metodami prognozowania.
+Horyzont walidacji równy 12 miesiącom odpowiada pełnemu cyklowi sezonowemu analizowanych szeregów. Umożliwia to ocenę dokładności prognoz w poszczególnych miesiącach roku, z uwzględnieniem potencjalnych wahań sezonowych. Wszystkie modele dopasowywane są wyłącznie do danych treningowych. Identyczny podział zastosowano dla wszystkich poziomów hierarchii.
 
 ```{r rolling-origin-tab}
 # PREZENTACJA SCHEMATU | zestawiamy parametry walidacji kroczącej.
@@ -96,11 +96,11 @@ tabela_praca(
 
 W celu ograniczenia zależności oceny dokładności prognoz od pojedynczego podziału danych zastosowano dodatkowo walidację kroczącą (ang. *Rolling Origin*) z rozszerzającym się oknem treningowym (ang. *expanding window*).
 
-Początkowy zbiór treningowy obejmuje 72 obserwacje miesięczne, od marca 2015 r. do lutego 2021 r., co odpowiada sześciu pełnym cyklom sezonowym. W kolejnych iteracjach moment sporządzania prognozy przesuwany jest o trzy miesiące, przy zachowaniu niezmiennej daty początkowej zbioru treningowego. W ten sposób uzyskano 15 iteracji walidacyjnych, w których długość zbioru treningowego wzrasta od 72 do 114 miesięcy.
+Początkowy zbiór treningowy obejmuje 72 obserwacje miesięczne, od marca 2015 r. do lutego 2021 r. W kolejnych iteracjach moment sporządzania prognozy przesuwany jest o trzy miesiące, przy zachowaniu niezmiennej daty początkowej zbioru treningowego. W ten sposób uzyskano 15 iteracji walidacyjnych, w których długość zbioru treningowego wzrasta od 72 do 114 miesięcy.
 
-W każdej iteracji wyznaczane są prognozy na 12 kolejnych miesięcy. Ocena ich dokładności przeprowadzana jest dla trzech horyzontów: 3, 6 oraz 12 miesięcy, z uwzględnieniem wszystkich kroków prognozy od pierwszego do ostatniego miesiąca danego horyzontu.
+W każdej iteracji wyznaczane są prognozy na 12 kolejnych miesięcy. Ocena ich dokładności przeprowadzana jest dla trzech horyzontów: 3, 6 oraz 12 miesięcy.
 
-W celu zachowania chronologicznego charakteru eksperymentu wszystkie parametry modeli i transformacji oraz macierze wag wyznaczane są ponownie w każdej iteracji na podstawie aktualnego zbioru treningowego. Wariant MIX wykorzystuje dodatkową walidację wewnętrzną, wydzieloną z ostatnich 12 miesięcy lokalnego zbioru treningowego.
+W celu zachowania chronologicznego charakteru eksperymentu wszystkie parametry modeli i transformacji oraz macierze wag wyznaczane są ponownie w każdej iteracji na podstawie aktualnego zbioru treningowego.
 
 Walidacja krocząca przeprowadzana jest wyłącznie w obrębie pierwotnego zbioru treningowego. Końcowy okres walidacyjny, obejmujący miesiące od listopada 2025 r. do października 2026 r., pozostaje poza tym eksperymentem.
 

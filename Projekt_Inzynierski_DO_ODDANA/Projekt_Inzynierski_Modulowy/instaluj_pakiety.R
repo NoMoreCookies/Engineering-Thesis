@@ -2,7 +2,7 @@
 # Uruchom: Rscript instaluj_pakiety.R
 pakiety <- c(
   "rmarkdown", "knitr", "kableExtra", "dplyr", "tidyr", "tibble", "readr",
-  "ggplot2", "tsibble", "fable", "fabletools", "feasts",
+  "ggplot2", "patchwork", "tsibble", "fable", "fabletools", "feasts",
   "corpcor", "stringr", "scales"
 )
 brak <- setdiff(pakiety, rownames(installed.packages()))
