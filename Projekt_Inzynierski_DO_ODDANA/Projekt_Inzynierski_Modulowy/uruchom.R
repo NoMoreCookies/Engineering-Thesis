@@ -27,9 +27,18 @@ if (tryb == "oblicz") {
   }
 } else if (tryb == "render") {
   if (!requireNamespace("rmarkdown", quietly=TRUE)) stop("Zainstaluj rmarkdown.")
-  for (etap in rozpoznaj(cel)) {
-    if (identical(cel,"wszystkie")) projekt_oblicz_pojedynczy(etap)
-    else projekt_oblicz_etap(etap)
+  sekcje <- if (cel %in% c("0", "00", "00_wstep")) {
+    "00_wstep"
+  } else if (identical(cel, "wszystkie")) {
+    c("00_wstep", rozpoznaj(cel))
+  } else {
+    rozpoznaj(cel)
+  }
+  for (etap in sekcje) {
+    if (etap != "00_wstep") {
+      if (identical(cel,"wszystkie")) projekt_oblicz_pojedynczy(etap)
+      else projekt_oblicz_etap(etap)
+    }
     plik <- file.path("sekcje",paste0(etap,".Rmd"))
     message("[RENDER] ",plik)
     rmarkdown::render(plik, output_dir=file.path(getwd(),"wyniki"),

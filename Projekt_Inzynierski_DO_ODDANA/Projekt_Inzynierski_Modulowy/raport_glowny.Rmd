@@ -38,6 +38,11 @@ source(file.path(root,"R","00_wspolne.R"), local=TRUE)
 ```
 
 
+```{r raport-sekcja-00, results='asis'}
+cat(knitr::knit_child(file.path(root, "fragmenty", "00_wstep.Rmd"),
+                     quiet=TRUE, envir=knitr::knit_global()), sep="\n")
+```
+
 ```{r raport-sekcja-01, results='asis'}
 cat(knitr::knit_child(file.path(root, "fragmenty", "01_dane.Rmd"),
                      quiet=TRUE, envir=knitr::knit_global()), sep="\n")

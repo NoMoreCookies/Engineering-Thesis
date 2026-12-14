@@ -7,6 +7,7 @@
 
 | Etap | Obliczenia | Renderowanie | Wynik cache | Zakres |
 |---|---|---|---|---|
+| 00_wstep | — | `sekcje/00_wstep.Rmd` | — | Wprowadzenie, cele, pytania badawcze i zakres pracy |
 | 01_dane | `obliczenia/01_dane.R` | `sekcje/01_dane.Rmd` | `cache/01_dane.rds` | Import, kontrola kompletności, hierarchia, podział trening/walidacja |
 | 02_eda | `obliczenia/02_eda.R` | `sekcje/02_eda.Rmd` | `cache/02_eda.rds` | Struktura dochodów, sezonowość, historia, ACF, wnioski |
 | 03_boxcox | `obliczenia/03_boxcox.R` | `sekcje/03_boxcox.Rmd` | `cache/03_boxcox.rds` | Przesunięcie minimum do 0,5; estymacja Guerrero i diagnostyka |
@@ -52,6 +53,16 @@ Rscript uruchom.R raport
 Natywnie w konsoli R zamiast Terminala możesz użyć `system('Rscript uruchom.R oblicz 01')` lub wywołać `source('R/01_cache.R'); projekt_oblicz_etap('01_dane')`.
 
 ## 3. Codzienne szybkie zmiany
+
+**Edytujesz wstęp:** treść znajduje się w `fragmenty/00_wstep.Rmd`.
+Samodzielny dokument `sekcje/00_wstep.Rmd` można uruchomić przez Knit lub:
+
+```powershell
+Rscript uruchom.R render 00
+```
+
+Wstęp nie wymaga danych ani cache. Jest dołączany przed rozdziałem o danych
+w `raport_glowny.Rmd` oraz uwzględniany przez `render wszystkie`.
 
 **Zmieniasz tylko wygląd tabeli / wykresu / tekst w sekcji 06:**
 

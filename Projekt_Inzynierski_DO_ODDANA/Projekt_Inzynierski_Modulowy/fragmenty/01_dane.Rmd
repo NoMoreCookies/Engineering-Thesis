@@ -57,7 +57,54 @@ Zbiór danych podzielono chronologicznie na część treningową obejmującą 12
 
 Horyzont walidacji równy 12 miesiącom odpowiada pełnemu cyklowi sezonowemu analizowanych szeregów. Umożliwia to ocenę dokładności prognoz w poszczególnych miesiącach roku, z uwzględnieniem potencjalnych wahań sezonowych. Wszystkie modele dopasowywane są wyłącznie do danych treningowych, natomiast obserwacje z okresu walidacyjnego wykorzystywane są do oceny jakości otrzymanych prognoz. Identyczny podział zastosowano dla wszystkich poziomów hierarchii, zapewniając porównywalność wyników pomiędzy poszczególnymi szeregami i metodami prognozowania.
 
+```{r rolling-origin-tab}
+# PREZENTACJA SCHEMATU | zestawiamy parametry walidacji kroczącej.
 
+tabela_praca(
+  dane = tibble::tibble(
+    Wskaźnik = c(
+      "Schemat okna treningowego",
+      "Początkowa długość treningu (mies.)",
+      "Końcowa długość treningu (mies.)",
+      "Przesunięcie momentu prognozy (mies.)",
+      "Liczba iteracji walidacyjnych",
+      "Horyzont prognozy w każdej iteracji (mies.)",
+      "Horyzonty oceny (mies.)",
+      "Zakres kroków objętych oceną",
+      "Walidacja wewnętrzna MIX (mies.)",
+      "Zakres danych wykorzystywanych w procedurze"
+    ),
+    Wartość = c(
+      "Rozszerzające się okno treningowe",
+      "72",
+      "114",
+      "3",
+      "15",
+      "12",
+      "3, 6, 12",
+      "Od 1 do końca danego horyzontu",
+      "12",
+      "Pierwotny zbiór treningowy"
+    )
+  ),
+  podpis = "Charakterystyka walidacji kroczącej (rolling-origin)",
+  miejsca_dz = 0,
+  wyroznienie = "brak",
+  zrodlo = "Opracowanie własne"
+)
+```
+
+W celu ograniczenia zależności oceny dokładności prognoz od pojedynczego podziału danych zastosowano dodatkowo walidację kroczącą (ang. *Rolling Origin*) z rozszerzającym się oknem treningowym (ang. *expanding window*).
+
+Początkowy zbiór treningowy obejmuje 72 obserwacje miesięczne, od marca 2015 r. do lutego 2021 r., co odpowiada sześciu pełnym cyklom sezonowym. W kolejnych iteracjach moment sporządzania prognozy przesuwany jest o trzy miesiące, przy zachowaniu niezmiennej daty początkowej zbioru treningowego. W ten sposób uzyskano 15 iteracji walidacyjnych, w których długość zbioru treningowego wzrasta od 72 do 114 miesięcy.
+
+W każdej iteracji wyznaczane są prognozy na 12 kolejnych miesięcy. Ocena ich dokładności przeprowadzana jest dla trzech horyzontów: 3, 6 oraz 12 miesięcy, z uwzględnieniem wszystkich kroków prognozy od pierwszego do ostatniego miesiąca danego horyzontu.
+
+W celu zachowania chronologicznego charakteru eksperymentu wszystkie parametry modeli i transformacji oraz macierze wag wyznaczane są ponownie w każdej iteracji na podstawie aktualnego zbioru treningowego. Wariant MIX wykorzystuje dodatkową walidację wewnętrzną, wydzieloną z ostatnich 12 miesięcy lokalnego zbioru treningowego.
+
+Walidacja krocząca przeprowadzana jest wyłącznie w obrębie pierwotnego zbioru treningowego. Końcowy okres walidacyjny, obejmujący miesiące od listopada 2025 r. do października 2026 r., pozostaje poza tym eksperymentem.
+
+Zastosowanie takiego podejścia umożliwia ocenę skuteczności modeli bazowych i metod uzgadniania prognoz dla różnych momentów ich sporządzania oraz różnych horyzontów prognostycznych.
 
 \newpage
 
