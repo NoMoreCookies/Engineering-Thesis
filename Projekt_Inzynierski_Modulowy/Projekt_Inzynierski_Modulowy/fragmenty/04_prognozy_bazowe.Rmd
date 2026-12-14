@@ -99,5 +99,32 @@ for (id in wezly_omawiane$id_wezla) {
 
 
 
+## Dokładność prognoz bazowych
+
+Prognozy Naive, SNaive, ETS i ARIMA oceniamy na tym samym zbiorze
+walidacyjnym, osobno dla każdego węzła hierarchii. Stosujemy **MAE**
+(średni błąd bezwzględny), **RMSE** (pierwiastek średniego błędu
+kwadratowego) oraz ich skalowane odpowiedniki: **MASE** i **RMSSE**.
+MAE i RMSE wyrażamy w mld USD, a MASE i RMSSE są bezwymiarowe.
+
+Skalowanie opiera się na sezonowych różnicach obserwacji z opóźnieniem
+$m = `r okres_sezonowy`$, obliczonych wyłącznie na danych treningowych
+danego węzła. MASE dzieli MAE przez średnią bezwzględną różnicę sezonową,
+a RMSSE jest pierwiastkiem ilorazu średniego kwadratu błędu walidacyjnego
+i średniego kwadratu różnic sezonowych z treningu. Niższa wartość miary
+oznacza dokładniejszą prognozę; modele porównujemy w obrębie tego samego
+szeregu.
+
+```{r prognozy-bazowe-tabela-bledow}
+tabela_praca(
+  dane = bledy_bazowe_tabela,
+  podpis = "Dokładność prognoz bazowych w okresie walidacji",
+  miejsca_dz = c(0, 0, 2, 2, 2, 2),
+  wyroznienie = "brak",
+  rozmiar_czcionki = 8.5,
+  zrodlo = "Opracowanie własne. MAE i RMSE w mld USD; MASE i RMSSE bez jednostki."
+)
+```
+
 \newpage
 

@@ -1,0 +1,203 @@
+```{r wczytaj-05-prognozy-boxcox, include=FALSE}
+# Raport odczytuje gotowy wynik. Nigdy nie dopasowuje modeli przy Knit.
+projekt_wczytaj_etap("05_prognozy_boxcox", envir = knitr::knit_global())
+```
+
+# Prognozowanie z przesuniętą transformacją Boxa-Coxa
+
+## Założenia i odwrócenie transformacji
+
+W tej części sprawdzamy, czy stabilizacja zmienności przekłada się na poprawę
+prognoz. Dla **wszystkich dziesięciu węzłów** budujemy dwa dodatkowe modele:
+ETS po transformacji (`ETS_BC`) i sezonowy ARIMA po transformacji (`ARIMA_BC`).
+Warianty bez transformacji (`ETS`, `ARIMA`) pochodzą bez zmian z poprzedniej
+sekcji, dzięki czemu porównanie dotyczy tych samych okresów treningu
+i walidacji oraz tych samych rodzin modeli. Nie zakładamy z góry,
+że transformacja jest korzystna dla każdego szeregu.
+
+Wykorzystujemy **te same parametry**, które oszacowano wcześniej wyłącznie
+na zbiorze treningowym: przesunięcie $c_i$ i parametr $\lambda_i$ metody
+Guerrero. Szereg poddany modelowaniu ma postać
+\[
+ w_{i,t}=BC(y_{i,t}+c_i;\lambda_i).
+\]
+Prognozowanie w tej skali wymaga odwrócenia transformacji, a następnie
+odjęcia przesunięcia. Samo $BC^{-1}(\hat w;\lambda_i)-c_i$ odpowiada
+zwykle **medianie**, a nie wartości oczekiwanej rozkładu prognostycznego.
+Do obliczania średniej na oryginalnej skali stosujemy standardową
+**przybliżoną korektę obciążenia**, uwzględniając wariancję prognozy
+$\sigma_h^2$ w skali transformowanej:
+\[
+\widehat{E}(y_{i,T+h})\approx
+\begin{cases}
+ e^{\hat w_h}\left(1+\dfrac{\sigma_h^2}{2}\right)-c_i,
+ & \lambda_i=0,\\[6pt]
+ (1+\lambda_i\hat w_h)^{1/\lambda_i}
+ \left(1+\dfrac{(1-\lambda_i)\sigma_h^2}
+ {2(1+\lambda_i\hat w_h)^2}\right)-c_i,
+ & \lambda_i\ne0.
+\end{cases}
+\]
+Jest to przybliżenie drugiego rzędu, a nie dokładna wartość oczekiwana.
+Wymaga dodatniego wyrażenia $1+\lambda_i\hat w_h$; ewentualne naruszenie
+tego warunku jest sygnalizowane błędem, zamiast zwracania niepoprawnych
+liczb. Wyniki oceniamy **wyłącznie w mld USD** i jeszcze ich nie uzgadniamy
+hierarchicznie.
+
+Źródło metody korekty: Hyndman i Athanasopoulos, *Forecasting: Principles
+and Practice*, rozdział *Forecasting using transformations*.
+
+
+
+## Porównanie prognoz na oryginalnej skali
+
+Wykresy zestawiają prognozy z oryginalnych modeli ETS i ARIMA oraz ich
+wariantów z przesuniętą transformacją Boxa-Coxa. **Wszystkie cztery linie
+prognoz są wyrażone w mld USD**, co umożliwia ich bezpośrednie porównanie
+z rzeczywistymi wpływami. Wykresy nie przedstawiają modeli Naive i SNaive,
+które pozostają w niezmienionej sekcji prognoz bazowych.
+
+
+```{r boxcox-prognozy-wykresy, fig.cap="Prognozy ETS i ARIMA bez transformacji i po przesuniętej transformacji Boxa-Coxa (mld USD)", fig.show='asis', fig.height=5.6}
+# WYKRESY | porównanie czterech modeli na tej samej skali w każdym panelu.
+# Zachowujemy kolory, panele i oznaczenie walidacji z poprzedniej sekcji.
+
+for (ids in zestawy_paneli) {
+  podzbior <- filter(porownanie_prognoz_boxcox, id_wezla %in% ids)
+  wykres_bc <- ggplot() +
+    tlo_walidacji +
+    granica_walidacji +
+    geom_line(
+      data = filter(obserwacje, id_wezla %in% ids),
+      aes(miesiac, mld_usd),
+      colour = wyglad$kolory$obserwacje,
+      linewidth = wyglad$wykres$grubosc_linii
+    ) +
+    geom_line(
+      data = podzbior,
+      aes(miesiac, prognoza, colour = model, linetype = model,
+          group = model),
+      linewidth = wyglad$wykres$grubosc_linii,
+      alpha = 0.85
+    ) +
+    geom_point(
+      data = podzbior,
+      aes(miesiac, prognoza, colour = model),
+      size = wyglad$wykres$punkty_prognoz
+    ) +
+    panele_szeregow("free_y") +
+    scale_colour_manual(
+      values = kolory_boxcox_prognozy,
+      breaks = names(kolory_boxcox_prognozy),
+      labels = etykiety_boxcox_prognozy
+    ) +
+    scale_linetype_manual(
+      values = linie_boxcox_prognozy,
+      breaks = names(linie_boxcox_prognozy),
+      labels = etykiety_boxcox_prognozy
+    ) +
+    scale_x_date(date_labels = "%Y-%m", breaks = scales::breaks_pretty(n = 4)) +
+    labs(x = NULL, y = "mld USD", colour = NULL, linetype = NULL) +
+    motyw_szeregow
+  print(wykres_bc)
+}
+```
+
+## Ocena dokładności prognoz
+
+Stosujemy cztery miary: **MAE**, **RMSE**, **MASE** i **RMSSE**. Dla dwóch
+ostatnich miar wykorzystujemy sezonową metodę naiwną z opóźnieniem
+$m=12$. Jej mianowniki obliczamy na **oryginalnych danych treningowych**,
+oddzielnie dla każdego węzła:
+\[
+ d_{\mathrm{MASE},i}=\frac{1}{n_i-m}
+ \sum_{t=m+1}^{n_i}|y_{i,t}-y_{i,t-m}|,
+ \qquad
+ d_{\mathrm{RMSSE},i}=\frac{1}{n_i-m}
+ \sum_{t=m+1}^{n_i}(y_{i,t}-y_{i,t-m})^2.
+\]
+Błędy są obliczane dopiero po odwróceniu Boxa-Coxa i odjęciu przesunięcia.
+Niższa wartość miary oznacza większą dokładność na tym samym zbiorze
+walidacyjnym. MAE i RMSE wyrażamy w mld USD, a MASE i RMSSE są bezwymiarowe.
+
+
+```{r boxcox-prognozy-tabela-ets}
+tabela_praca(
+  dane = tabela_bledow_boxcox("ETS"),
+  podpis = "Dokładność prognoz ETS: bez transformacji i z Boxem-Coxem",
+  miejsca_dz = c(0, 0, 2, 2, 2, 2),
+  wyroznienie = "brak",
+  rozmiar_czcionki = 8.5,
+  zrodlo = "Opracowanie własne na podstawie walidacji; wszystkie błędy w skali oryginalnej."
+)
+```
+
+```{r boxcox-prognozy-tabela-arima}
+tabela_praca(
+  dane = tabela_bledow_boxcox("ARIMA"),
+  podpis = "Dokładność prognoz ARIMA: bez transformacji i z Boxem-Coxem",
+  miejsca_dz = c(0, 0, 2, 2, 2, 2),
+  wyroznienie = "brak",
+  rozmiar_czcionki = 8.5,
+  zrodlo = "Opracowanie własne na podstawie walidacji; wszystkie błędy w skali oryginalnej."
+)
+```
+
+## Porównanie i wnioski
+
+Dla każdego szeregu osobno oceniamy zmianę RMSE względem modelu tej samej
+rodziny, bez transformacji. Wartość ujemna oznacza spadek RMSE po
+zastosowaniu Boxa-Coxa, a dodatnia — jego wzrost. Otrzymane wyniki
+porównujemy z wcześniejszą diagnostyką zmienności.
+
+
+```{r boxcox-prognozy-tabela-podsumowanie}
+tabela_praca(
+  dane = podsumowanie_boxcox_tabela,
+  podpis = "Wpływ transformacji Boxa-Coxa na RMSE modeli ETS i ARIMA",
+  miejsca_dz = c(0, 0, 2, 2, 2, 1, 0),
+  wyroznienie = "brak",
+  rozmiar_czcionki = 8.1,
+  zrodlo = "Opracowanie własne na podstawie błędów prognoz w mld USD."
+)
+```
+
+```{r boxcox-prognozy-wnioski, results='asis'}
+# AUTOMATYCZNE WNIOSKI | nie zakładamy rezultatów przed obliczeniem prognoz.
+for (nazwa_modelu in c("ETS", "ARIMA")) {
+  porownanie <- filter(porownanie_rmse_boxcox, rodzina == nazwa_modelu)
+  ile_popraw <- sum(porownanie$roznica_rmse < -1e-8)
+  ile_pogorszen <- sum(porownanie$roznica_rmse > 1e-8)
+  ile_podobnych <- nrow(porownanie) - ile_popraw - ile_pogorszen
+
+  cat(sprintf(
+    paste0(
+      "**%s:** transformacja zmniejszyła RMSE dla %d z %d węzłów, ",
+      "zwiększyła dla %d, a w %d wynik był praktycznie taki sam.\n\n"
+    ),
+    nazwa_modelu, ile_popraw, nrow(porownanie), ile_pogorszen, ile_podobnych
+  ))
+}
+```
+
+Na podstawie tej sekcji można osobno rozważyć wybór transformacji dla
+każdego węzła. Przed użyciem prognoz w metodach uzgadniania hierarchicznego
+należy pamiętać, że gotowe prognozy `prognozy_boxcox_mld` są już wyrażone
+w **mld USD** (a nie w skali Boxa-Coxa). Zgodność sum na różnych poziomach
+hierarchii wymaga osobnego etapu uzgadniania prognoz.
+
+<!--
+Do dalszych etapów:
+- dane_ts, trening i walidacja zachowują klucze hierarchii fabletools.
+- modele_bazowe i prognozy_bazowe zawierają dopasowane modele i rozkłady prognoz.
+- acf_trening zawiera wartości ACF według klucza węzła i opóźnienia.
+- W parametrach YAML można zmienić plik_danych, zrodlo i h_walidacji.
+  Nowy CSV powinien zawierać regularne miesięczne dane w kolumnach
+  data, kod, usd i kategoria. Kolumna grupa jest tworzona w R na podstawie
+  mapa_grup (CSV nie musi jej zawierać). Jeśli plik zawiera sumę, określa ją
+  etykieta_sumy. Zmienna zrodlo pozwala zaktualizować opis pochodzenia.
+-->
+
+
+\newpage
+

@@ -267,3 +267,4 @@ podsumowanie_boxcox_tabela <- porownanie_rmse_boxcox |>
     `Zmiana (%)` = zmiana_procent,
     Korzystniejszy = korzystniejszy
   )
+

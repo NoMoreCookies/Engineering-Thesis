@@ -1,0 +1,292 @@
+```{r wczytaj-06-uzgadnianie, include=FALSE}
+# Raport odczytuje gotowy wynik. Nigdy nie dopasowuje modeli przy Knit.
+projekt_wczytaj_etap("06_uzgadnianie", envir = knitr::knit_global())
+```
+
+# Uzgadnianie prognoz hierarchicznych — modele jednolite i mieszane
+
+Rozpatrujemy dwie niezależne konfiguracje. **Eksperyment A** wykorzystuje kolejno
+sześć jednolitych rodzin prognoz bazowych: Naive, SNaive, ETS, ARIMA, ETS_BC
+oraz ARIMA_BC. **Eksperyment B** wykorzystuje odrębnie dobrany model dla każdego
+węzła (MIX). Jego wybór odbywa się na **wewnętrznym, 12-miesięcznym fragmencie
+pierwotnego treningu**, nigdy na końcowym zbiorze walidacyjnym. Następnie
+modele są dopasowywane ponownie na całym pierwotnym treningu.
+
+Wszystkie prognozy wejściowe i uzgodnione mają jednostkę **mld USD**.
+Dla ETS_BC i ARIMA_BC stosujemy wcześniej obliczone prognozy średnie
+po odwróceniu Boxa-Coxa, uwzględnieniu przybliżonej korekty obciążenia
+oraz odjęciu przesunięcia. Nie uzgadniamy bezpośrednio prognoz w skali
+transformowanej. Hierarchia i końcowe okresy treningu/walidacji pozostają
+bez zmian.
+
+## Metody Bottom-Up, Top-Down i Middle-Out
+
+Przenosimy metodologię z poprzedniej wersji raportu. Wariant **BU** sumuje
+prognozy siedmiu kategorii do grup i ogółem. Warianty **TD-H** i **MO-H**
+wyznaczają stałe udziały jako stosunki sum historycznych z treningu.
+Warianty **TD-P** i **MO-P** wykorzystują udziały z prognoz dzieci,
+osobno dla każdego miesiąca. TD wychodzi od prognozy ogółem,
+a MO — od prognoz obu grup. W danych finansowych dopuszczamy ujemne
+udziały pochodzące z ujemnych prognoz; jeśli suma wag dla węzła
+jest praktycznie zerowa, wariant P korzysta awaryjnie z udziałów H.
+Takie awaryjne przejście jest jawnie liczone w diagnostyce.
+
+## Rozszerzenie raportu o metody optymalne (OLS, WLS, MinT)
+
+Zgodnie z rozdziałem 10.7 *Forecasting: Principles and Practice (2nd ed.)*
+prognozy uzgodnione wyznaczamy z macierzy sumującej $S$:
+
+$$
+\widetilde{\boldsymbol y}_h = S (S^{\mathsf T}W^{-1}S)^{-1}
+S^{\mathsf T}W^{-1}\widehat{\boldsymbol y}_h.
+$$
+
+Macierz $S$ ma wymiar $10\times7$: reprezentuje 7 kategorii bazowych,
+dwie grupy i sumę ogółem. Porządek węzłów jest wszędzie jednoznacznie
+określany przez `id_wezla`. Porównujemy:
+
+- **OLS**: $W=I$, bez rozróżnienia zmienności błędów;
+- **WLS-Var**: $W=\operatorname{diag}(\widehat W_1)$ z reszt modeli;
+- **WLS-Struct**: $W=\operatorname{diag}(S\boldsymbol 1)$, wagi strukturalne;
+- **MinT-Sample**: pełna empiryczna kowariancja reszt;
+- **MinT-Shrink**: kowariancja z kurczeniem korelacji do zera
+  (estymator Schaefera–Strimmera, `corpcor::cov.shrink()`).
+
+Dla WLS-Var i MinT używamy **wspólnych w czasie reszt jednokrokowych ze
+zbioru treningowego**, wyrażonych w mld USD. Dla modeli Boxa-Coxa
+wartości dopasowane są odwracane do oryginalnej skali (jako przybliżone
+jednokrokowe prognozy medianowe). Jest to uproszczenie estymacji $W_1$,
+ponieważ korekta obciążenia stosowana do prognoz wielokrokowych nie jest
+dostępna w takiej samej postaci dla wartości `.fitted`. Zestaw prognoz
+mieszanych ma własną macierz reszt, zbudowaną z modeli wybranych
+indywidualnie dla węzłów.
+
+Jeżeli empiryczna kowariancja MinT-Sample jest osobliwa, stosujemy
+**jawne, minimalne regularizowanie diagonalne** i raportujemy jego
+wielkość; nie przedstawiamy go jako niezmodyfikowanego estymatora.
+Dla wszystkich metod obowiązuje kontrola spójności hierarchii.
+
+Źródła: [FPP2, rozdz. 10.7](https://otexts.com/fpp2/reconciliation.html),
+[Wickramasuriya i in. (2019)](https://doi.org/10.1080/01621459.2018.1448825),
+[dokumentacja min_trace](https://fabletools.tidyverts.org/reference/min_trace.html).
+
+
+
+
+
+
+## Eksperyment B — wybór modeli bez przecieku z walidacji
+
+W pierwotnym treningu odkładamy ostatnie `r h_walidacji` miesięcy do
+**wyboru modeli**. Modele i parametry Boxa-Coxa są wtedy dopasowywane
+wyłącznie na wcześniejszych danych. Spośród sześciu rodzin dla każdego
+węzła wybieramy najniższe RMSE w walidacji wewnętrznej; przy remisie
+stosujemy stałą kolejność rodzin. Końcowe prognozy pochodzą z modeli
+już dopasowanych na **całym pierwotnym treningu**, a zewnętrzna walidacja
+nie wpływa na decyzję o wyborze modelu.
+
+
+```{r uzg2-wybor-tabela}
+uzg2_wybrane |>
+  dplyr::left_join(dplyr::select(uzg2_meta, id_wezla, wezel), by = "id_wezla") |>
+  dplyr::transmute(Szereg = wezel, `Wybrany model` = model,
+                   `RMSE wewnętrzne` = RMSE_wewnetrzny) |>
+  tabela_praca(
+    podpis = "Modele wybrane osobno dla węzłów na walidacji wewnętrznej",
+    miejsca_dz = 2, wyroznienie = "brak",
+    zrodlo = "Opracowanie własne. Wybór bez użycia końcowego zbioru walidacyjnego."
+  )
+```
+
+## Uzgadnianie i weryfikacja macierzy
+
+Prognozy obu eksperymentów przechodzą przez **ten sam** zestaw metod i
+macierzy sumujących. Macierze wag OLS/WLS/MinT są wyznaczane osobno dla
+każdej rodziny prognoz, na podstawie zgodnych czasowo reszt ze zbioru
+treningowego; dla MIX łączymy reszty odpowiadające indywidualnie
+wybranym modelom. Wysokość prognoz nie jest ograniczana do wartości
+dodatnich, ponieważ dochody niektórych kategorii mogą być ujemne.
+
+
+```{r uzg2-diagnostyka-tabela}
+tabela_praca(
+  dane = uzg2_diagnostyka_wag,
+  podpis = "Liczba kompletnych reszt i regularizacja macierzy MinT-Sample",
+  miejsca_dz = c(0, 0, 8), wyroznienie = "brak",
+  zrodlo = "Opracowanie własne. Ridge = 0 oznacza brak korekty macierzy."
+)
+```
+
+```{r uzg2-spojnosc-tabela}
+uzg2_kontrola |>
+  dplyr::filter(metoda != "BASE") |>
+  dplyr::group_by(rodzina) |>
+  dplyr::summarise(
+    `Maks. rozbieżność (mld USD)` = max(max_rozbieznosc),
+    `Awaryjne podziały P` = sum(awaryjne),
+    .groups = "drop"
+  ) |>
+  dplyr::rename(Rodzina = rodzina) |>
+  tabela_praca(
+    podpis = "Kontrola spójności wszystkich metod w poszczególnych rodzinach",
+    miejsca_dz = c(0, 8, 0), wyroznienie = "brak", rozmiar_czcionki = 9,
+    zrodlo = "Opracowanie własne. Obejmuje BU, TD, MO, OLS, WLS i MinT; każda prognoza została zweryfikowana."
+  )
+```
+
+## Dokładność prognoz przed uzgadnianiem i po uzgadnianiu
+
+Miary **MAE**, **RMSE**, **MASE** i **RMSSE** obliczamy na identycznym
+zewnętrznym okresie walidacji, na oryginalnej skali mld USD.
+Do skalowania MASE/RMSSE wykorzystujemy istniejące mianowniki ze
+zbioru treningowego, obliczone z sezonowym opóźnieniem 12 miesięcy.
+Zmiana procentowa jest liczona **w obrębie tej samej rodziny** względem
+prognozy BASE. Ujemna zmiana oznacza mniejszy błąd.
+
+
+### Eksperyment A — jednolite modele bazowe
+
+W poniższych dwóch tabelach prezentujemy **najniższe średnie MASE w każdej
+rodzinie modeli**, oddzielnie wśród metod klasycznych i optymalnych.
+Dobór wierszy służy opisaniu wyników końcowej walidacji, a **nie** do
+wyboru modeli używanych w eksperymencie B. Pełne zestawienie wyników
+wszystkich konfiguracji pozostaje w obiekcie `uzg2_podsumowanie`.
+
+```{r uzg2-a-metody-klasyczne}
+uzg2_podsumowanie |>
+  dplyr::filter(rodzina != "MIX", metoda %in% uzg2_metody[2:6]) |>
+  dplyr::group_by(rodzina) |>
+  dplyr::arrange(MASE, RMSSE, .by_group = TRUE) |>
+  dplyr::slice_head(n = 1) |>
+  dplyr::ungroup() |>
+  dplyr::transmute(Model = rodzina, `Najlepsza BU/TD/MO` = metoda,
+                   MASE, RMSSE, `Zmiana MASE (%)`, `Zmiana RMSSE (%)`) |>
+  tabela_praca(
+    podpis = "Eksperyment A: najniższy błąd wśród BU, TD i MO dla każdej rodziny",
+    miejsca_dz = 3, wyroznienie = "brak", rozmiar_czcionki = 8.5,
+    zrodlo = "Opracowanie własne. Wybór opisowy według średniej MASE z 10 węzłów."
+  )
+```
+
+```{r uzg2-a-metody-optymalne}
+uzg2_podsumowanie |>
+  dplyr::filter(rodzina != "MIX", metoda %in% uzg2_metody[7:11]) |>
+  dplyr::group_by(rodzina) |>
+  dplyr::arrange(MASE, RMSSE, .by_group = TRUE) |>
+  dplyr::slice_head(n = 1) |>
+  dplyr::ungroup() |>
+  dplyr::transmute(Model = rodzina, `Najlepsza OLS/WLS/MinT` = metoda,
+                   MASE, RMSSE, `Zmiana MASE (%)`, `Zmiana RMSSE (%)`) |>
+  tabela_praca(
+    podpis = "Eksperyment A: najniższy błąd wśród OLS, WLS i MinT dla każdej rodziny",
+    miejsca_dz = 3, wyroznienie = "brak", rozmiar_czcionki = 8.5,
+    zrodlo = "Opracowanie własne. Wybór opisowy według średniej MASE z 10 węzłów."
+  )
+```
+
+### Eksperyment B — najlepiej dobrany model każdego węzła
+
+```{r uzg2-b-tabela}
+tabela_praca(
+  dane = uzg2_podsumowanie |>
+    dplyr::filter(rodzina == "MIX") |>
+    dplyr::transmute(Metoda = metoda, MASE, RMSSE,
+                     `Zmiana MASE (%)`, `Zmiana RMSSE (%)`),
+  podpis = "Eksperyment B: uzgadnianie mieszanych prognoz bazowych",
+  miejsca_dz = 3, wyroznienie = "brak",
+  zrodlo = "Opracowanie własne. Wybór modeli na walidacji wewnętrznej; ocena na zewnętrznej."
+)
+```
+
+```{r uzg2-b-wyniki-wezly}
+tabela_praca(
+  dane = uzg2_miary_wezel |>
+    dplyr::filter(rodzina == "MIX", metoda %in% c("BASE", "MinT-Shrink")) |>
+    dplyr::transmute(Szereg = wezel, Metoda = metoda, MAE, RMSE, MASE, RMSSE),
+  podpis = "Eksperyment B: błędy poszczególnych węzłów przed i po MinT-Shrink",
+  miejsca_dz = 2, wyroznienie = "brak", rozmiar_czcionki = 8,
+  zrodlo = "Opracowanie własne. Wartości na skali mld USD; MASE/RMSSE bezwymiarowe."
+)
+```
+
+## Wizualizacje prognoz uzgodnionych
+
+Na wykresach prezentujemy prognozy w skali **mld USD**, nie w skali
+Boxa-Coxa. Dla czytelności porównujemy wybrane metody, natomiast
+tabele błędów obejmują wszystkie uzgodnienia.
+
+
+```{r uzg2-wykres-mix-ogolem, results='asis'}
+renderuj_rysunki_pracy(
+  wykresy = list(wykres_uzgodnien(
+    "MIX", c("BASE", "BU", "TD-P", "MO-P", "MinT-Shrink"),
+    uzg2_meta$id_wezla[uzg2_meta$poziom == "Ogółem"])),
+  podpis = "Eksperyment B: dochody ogółem — prognozy bazowe i uzgodnione",
+  zrodlo = "Opracowanie własne. Punkty: obserwacje; linie: prognozy w mld USD.",
+  szerokosc = 7, wysokosc = 3.6
+)
+```
+
+```{r uzg2-wykres-mix-grupy, results='asis'}
+renderuj_rysunki_pracy(
+  wykresy = list(wykres_uzgodnien(
+    "MIX", c("BASE", "BU", "TD-P", "MO-P", "MinT-Shrink"),
+    uzg2_meta$id_wezla[uzg2_meta$poziom == "Grupy"])),
+  podpis = "Eksperyment B: obie grupy — prognozy przed i po uzgodnieniu",
+  zrodlo = "Opracowanie własne. Prognozy w mld USD, te same miesiące walidacji.",
+  szerokosc = 7, wysokosc = 3.9
+)
+```
+
+```{r uzg2-wykres-mix-kat1, results='asis'}
+renderuj_rysunki_pracy(
+  wykresy = list(wykres_uzgodnien(
+    "MIX", c("BASE", "BU", "TD-P", "MO-P", "MinT-Shrink"),
+    uzg2_meta$id_wezla[uzg2_meta$poziom == "Kategorie" &
+                            uzg2_meta$grupa == "Grupa 1"])),
+  podpis = "Eksperyment B: kategorie Grupy 1 — metody uzgadniania",
+  zrodlo = "Opracowanie własne. Wartości w mld USD.",
+  szerokosc = 7, wysokosc = 5.2
+)
+```
+
+```{r uzg2-wykres-mix-kat2, results='asis'}
+renderuj_rysunki_pracy(
+  wykresy = list(wykres_uzgodnien(
+    "MIX", c("BASE", "BU", "TD-P", "MO-P", "MinT-Shrink"),
+    uzg2_meta$id_wezla[uzg2_meta$poziom == "Kategorie" &
+                            uzg2_meta$grupa == "Grupa 2"])),
+  podpis = "Eksperyment B: kategorie Grupy 2 — metody uzgadniania",
+  zrodlo = "Opracowanie własne. Wartości w mld USD.",
+  szerokosc = 7, wysokosc = 5.3
+)
+```
+
+## Podsumowanie eksperymentów
+
+Spójność prognoz oznacza zgodność sum, ale **nie gwarantuje poprawy
+ich dokładności**. Następujące wnioski są generowane automatycznie z
+wyników, po obliczeniu błędów, a nie zakładane z góry.
+
+```{r uzg2-wnioski, results='asis'}
+uzg2_porownanie <- uzg2_podsumowanie |>
+  dplyr::filter(metoda != "BASE") |>
+  dplyr::group_by(rodzina) |>
+  dplyr::arrange(MASE, RMSSE, .by_group = TRUE) |>
+  dplyr::slice_head(n = 1) |>
+  dplyr::ungroup()
+uzg2_mieszane_najlepsze <- dplyr::filter(uzg2_porownanie, rodzina == "MIX")
+cat(paste0(
+  "Dla mieszanych prognoz bazowych najniższe średnie MASE spośród metod ",
+  "uzgadniania uzyskała metoda **", uzg2_mieszane_najlepsze$metoda,
+  "** (MASE = ", liczba(uzg2_mieszane_najlepsze$MASE, 3),
+  "; RMSSE = ", liczba(uzg2_mieszane_najlepsze$RMSSE, 3),
+  "). Zmiana MASE względem nieuzgodnionych prognoz MIX wyniosła ",
+  liczba(uzg2_mieszane_najlepsze$`Zmiana MASE (%)`, 2), "%.\n\n",
+  "Wynik dotyczy jednego końcowego okresu walidacji, a ocena poprawy ",
+  "powinna uwzględniać również rozkład błędów po poszczególnych węzłach."
+))
+```
+
+\newpage
+

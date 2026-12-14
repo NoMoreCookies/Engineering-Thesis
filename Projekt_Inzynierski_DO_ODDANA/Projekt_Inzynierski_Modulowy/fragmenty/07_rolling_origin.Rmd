@@ -1,0 +1,255 @@
+```{r wczytaj-07-rolling-origin, include=FALSE}
+# Raport odczytuje gotowy wynik. Nigdy nie dopasowuje modeli przy Knit.
+projekt_wczytaj_etap("07_rolling_origin", envir = knitr::knit_global())
+```
+
+# Walidacja krocząca i porównanie horyzontów prognoz
+
+## Cel i schemat eksperymentu
+
+Dotychczasowa ocena opierała się na jednym, chronologicznym podziale danych.
+W tej sekcji stosujemy **walidację kroczącą z rozszerzanym oknem
+treningowym** (*expanding-window rolling-origin*) i porównujemy jakość
+prognoz na horyzontach **3, 6 oraz 12 miesięcy**. Każdy punkt startowy
+wyznacza prognozę na 12 kolejnych miesięcy. Wynik dla horyzontu $H$
+obejmuje błędy z pierwszych $H$ kroków tej samej prognozy, a dodatkowa
+analiza ocenia osobno błąd dokładnie w kroku 3, 6 i 12.
+
+Punkty startowe wybieramy **wyłącznie z pierwotnego zbioru treningowego**.
+Zewnętrzny zbiór `walidacja` pozostaje nienaruszony i nie jest
+wykorzystywany do ponownego dopasowania modeli, szacowania przesunięć
+Boxa-Coxa, wyboru rodzin ani estymacji macierzy kowariancji.
+
+Dla każdego punktu startowego powtarzamy pełną procedurę: dopasowanie
+Naive, SNaive, ETS i ARIMA; ponowne oszacowanie przesunięć i parametrów
+Guerrero oraz dopasowanie ETS_BC i ARIMA_BC; odwrócenie transformacji
+do **mld USD**; wyznaczenie udziałów TD/MO i macierzy wag
+OLS/WLS/MinT wyłącznie z dostępnego wówczas treningu. W wariancie **MIX**
+model dla każdego węzła jest wybierany na dodatkowych 12 ostatnich
+miesiącach *tego samego lokalnego okna*, po czym dopasowywany na całym
+lokalnym treningu. Dzięki temu wybór MIX także nie korzysta z przyszłości.
+
+W celu zachowania porównywalności wykorzystujemy te same definicje
+hierarchii, metod uzgadniania, korekty obciążenia Boxa-Coxa i macierzy
+wag, co w poprzedniej sekcji. Estymacja MinT-Sample może więc wymagać
+raportowanej regularyzacji diagonalnej; wartości dopasowane modeli
+transformowanych po przekształceniu odwrotnym są przybliżeniem
+jednokrokowych prognoz średnich. Nie interpretujemy otrzymanych wartości
+jako wyników niezależnych eksperymentów — okna walidacji mogą na siebie
+zachodzić.
+
+
+```{r rolling-harmonogram-tabela}
+tabela_praca(
+  dane = tibble::tibble(
+    `Element procedury` = c(
+      "Liczba punktów startowych", "Pierwszy punkt startowy",
+      "Ostatni punkt startowy", "Pierwsze okno treningowe (mies.)",
+      "Przesunięcie początku (mies.)", "Maksymalny horyzont (mies.)",
+      "Horyzonty oceny (mies.)", "Wybór modeli MIX"
+    ),
+    `Wartość` = c(
+      as.character(length(rolling_punkty)),
+      miesiac(min(rolling_daty_poczatkow)),
+      miesiac(max(rolling_daty_poczatkow)),
+      as.character(rolling_ustawienia$minimum_trening),
+      as.character(rolling_ustawienia$krok_poczatku),
+      as.character(rolling_ustawienia$maksimum_horyzontu),
+      paste(rolling_ustawienia$horyzonty, collapse = ", "),
+      if (rolling_ustawienia$oblicz_mix) "Włączony" else "Wyłączony"
+    )
+  ),
+  podpis = "Parametry walidacji kroczącej na pierwotnym zbiorze treningowym",
+  miejsca_dz = 0, wyroznienie = "brak",
+  zrodlo = "Opracowanie własne. Końcowy zbiór walidacyjny nie bierze udziału w procedurze."
+)
+```
+
+## Wspólne funkcje dopasowania modeli w kolejnych oknach
+
+Wszystkie prognozy uzyskujemy na oryginalnej skali mld USD. Funkcja
+obliczeniowa nie pobiera obserwacji z przyszłego okna — obiekt `przyszle`
+służy jedynie do przekazania kluczy i przyszłych dat do `forecast()`.
+
+
+## Uzgadnianie prognoz w każdym punkcie startowym
+
+Macierz sumująca $S$ pozostaje taka sama, ale historyczne udziały oraz
+macierze wag są obliczane ponownie w każdej iteracji. Oznacza to, że
+żadna metoda nie korzysta z reszt lub obserwacji późniejszych od daty
+aktualnego początku prognozy.
+
+
+## Wyniki walidacji kroczącej
+
+Wyniki są agregowane dla poszczególnych rodzin modeli, metod uzgadniania
+i horyzontów. Dla horyzontu $H$ wykorzystujemy wszystkie błędy
+$h=1,\dots,H$ z każdego punktu startowego. MASE i RMSSE skalujemy
+**mianownikami przeliczonymi osobno w danym oknie treningowym**, aby
+nie korzystać z późniejszych obserwacji. Uśrednienie po węzłach
+traktujemy jako statystykę opisową, nie jako błąd agregatu „Ogółem”.
+
+
+### Eksperyment A — jednolite rodziny modeli
+
+Poniżej zestawiamy najlepszą metodę uzgadniania osobno w każdej
+rodzinie i na każdym horyzoncie. Kryterium to średnia MASE
+z dziesięciu węzłów, a pomocniczo RMSSE. Ranking opisuje wyniki
+rolling-origin i **nie jest ponownie testowany na tych samych oknach**.
+
+```{r rolling-tabela-eksperyment-a}
+rolling_podsumowanie |>
+  dplyr::filter(rodzina != "MIX") |>
+  dplyr::group_by(horyzont, rodzina) |>
+  dplyr::arrange(MASE, RMSSE, .by_group = TRUE) |>
+  dplyr::slice_head(n = 1L) |>
+  dplyr::ungroup() |>
+  dplyr::transmute(
+    `H (mies.)` = horyzont, Rodzina = rodzina, Metoda = metoda,
+    MASE = MASE, RMSSE = RMSSE
+  ) |>
+  tabela_praca(
+    podpis = "Rolling-origin: metoda o najniższej MASE dla każdej rodziny i horyzontu",
+    miejsca_dz = 3, wyroznienie = "brak", rozmiar_czcionki = 8,
+    zrodlo = "Opracowanie własne. 3, 6, 12 miesięcy; ocena na kolejnych historycznych oknach."
+  )
+```
+
+### Eksperyment B — mieszane prognozy bazowe (MIX)
+
+W każdym punkcie startowym modele MIX są wybierane od nowa na
+**wewnętrznym** horyzoncie 12 miesięcy. Jest to odrębne doświadczenie od
+wyboru jednego modelu na całym pierwotnym treningu we wcześniejszej
+sekcji. Poniższa tabela obejmuje wszystkie uzgodnienia MIX i pokazuje
+stabilność ich dokładności wraz ze zmianą horyzontu.
+
+```{r rolling-tabela-eksperyment-b}
+if (rolling_ustawienia$oblicz_mix) {
+  tabela_praca(
+    dane = rolling_podsumowanie |>
+      dplyr::filter(rodzina == "MIX") |>
+      dplyr::transmute(
+        `H (mies.)` = horyzont, Metoda = metoda, MASE, RMSSE
+      ),
+    podpis = "Rolling-origin: mieszane modele bazowe — wszystkie metody uzgadniania",
+    miejsca_dz = 3, wyroznienie = "brak", rozmiar_czcionki = 8,
+    zrodlo = "Opracowanie własne. Modele wybierane w każdym oknie na walidacji wewnętrznej."
+  )
+} else {
+  cat("Eksperyment MIX wyłączono w konfiguracji rolling-origin.")
+}
+```
+
+### Stabilność jakości prognoz w różnych horyzontach
+
+Kolejny wykres przedstawia średnią MASE dla wybranych metod w zależności
+od długości horyzontu. Wybór pokazanych metod ogranicza liczbę linii,
+ale pełne wyniki wszystkich konfiguracji pozostają w obiekcie
+`rolling_podsumowanie`.
+
+```{r rolling-wykres-horyzonty, results='asis'}
+rodzina_wykres <- if (rolling_ustawienia$oblicz_mix) "MIX" else "ARIMA"
+metody_wykres <- c("BASE", "BU", "TD-P", "MO-P", "OLS", "WLS-Var", "MinT-Shrink")
+wykres_rolling <- rolling_podsumowanie |>
+  dplyr::filter(rodzina == rodzina_wykres, metoda %in% metody_wykres) |>
+  dplyr::mutate(metoda = factor(metoda, levels = metody_wykres)) |>
+  ggplot2::ggplot(ggplot2::aes(x = horyzont, y = MASE,
+                               colour = metoda, linetype = metoda)) +
+  ggplot2::geom_line(linewidth = 0.85) +
+  ggplot2::geom_point(size = 1.9) +
+  ggplot2::scale_x_continuous(breaks = rolling_ustawienia$horyzonty) +
+  ggplot2::scale_colour_manual(values = c(
+    "BASE" = "#25374A", "BU" = "#007A60", "TD-P" = "#D97724",
+    "MO-P" = "#85388F", "OLS" = "#0067A5", "WLS-Var" = "#B35B00",
+    "MinT-Shrink" = "#8C2D19"
+  )) +
+  ggplot2::scale_linetype_manual(values = c(
+    "BASE" = "solid", "BU" = "dashed", "TD-P" = "dotdash",
+    "MO-P" = "longdash", "OLS" = "twodash", "WLS-Var" = "dotted",
+    "MinT-Shrink" = "solid"
+  )) +
+  ggplot2::labs(x = "Horyzont prognozy (miesiące)", y = "Średnia MASE",
+                colour = "Metoda", linetype = "Metoda") +
+  motyw_szeregow
+renderuj_rysunki_pracy(
+  wykresy = list(wykres_rolling),
+  podpis = paste("Rolling-origin: średnia MASE względem horyzontu —", rodzina_wykres),
+  zrodlo = "Opracowanie własne. Średnia po dziesięciu węzłach; wartości bezwymiarowe.",
+  szerokosc = 7, wysokosc = 4.3
+)
+```
+
+```{r rolling-tabela-kroki-dokladne}
+rolling_podsumowanie_krok |>
+  dplyr::filter(rodzina == if (rolling_ustawienia$oblicz_mix) "MIX" else "ARIMA",
+                metoda %in% c("BASE", "BU", "OLS", "MinT-Shrink")) |>
+  dplyr::transmute(
+    `Krok prognozy` = krok, Metoda = metoda, MASE, RMSSE
+  ) |>
+  tabela_praca(
+    podpis = "Błędy dokładnie w 3., 6. i 12. miesiącu prognozy",
+    miejsca_dz = 3, wyroznienie = "brak",
+    zrodlo = "Opracowanie własne. W odróżnieniu od wyników skumulowanych do horyzontu H."
+  )
+```
+
+## Kontrola jakości i interpretacja wyników
+
+Weryfikacja obejmuje zgodność chronologiczną, kompletność prognoz,
+brak niedozwolonych wartości, spójność wszystkich metod uzgadniania
+oraz dodatniość mianowników MASE/RMSSE. Zestawienie poniżej informuje
+o skali eksperymentu i o ewentualnej regularyzacji MinT-Sample.
+
+```{r rolling-tabela-diagnostyka}
+tabela_praca(
+  dane = tibble::tibble(
+    `Właściwość` = c(
+      "Punkty startowe", "Prognozy punktowe łącznie",
+      "Modele (rodziny)", "Metody uzgadniania wraz z BASE",
+      "Najmniejsza liczba kompletnych reszt",
+      "Największa korekta ridge MinT-Sample",
+      "Maksymalna data oceny"
+    ),
+    `Wartość` = c(
+      as.character(length(rolling_punkty)),
+      as.character(nrow(rolling_prognozy)),
+      as.character(length(rolling_rodziny)),
+      as.character(length(uzg2_metody)),
+      as.character(min(rolling_diagnostyka$liczba_reszt)),
+      format(max(rolling_diagnostyka$ridge), scientific = TRUE, digits = 3),
+      miesiac(max(rolling_prognozy$data))
+    )
+  ),
+  podpis = "Diagnostyka kompletności i estymacji w rolling-origin",
+  miejsca_dz = 0, wyroznienie = "brak",
+  zrodlo = "Opracowanie własne. Prognozy po uzgodnieniu spełniają ograniczenia hierarchii."
+)
+```
+
+```{r rolling-wnioski, results='asis'}
+# Automatyczny komentarz tylko na podstawie wyników; bez z góry
+# przyjętej przewagi konkretnego uzgodnienia.
+rolling_liderzy <- rolling_podsumowanie |>
+  dplyr::group_by(horyzont, rodzina) |>
+  dplyr::arrange(MASE, RMSSE, .by_group = TRUE) |>
+  dplyr::slice_head(n = 1L) |>
+  dplyr::ungroup()
+rodzina_komentarz <- if (rolling_ustawienia$oblicz_mix) "MIX" else "ARIMA"
+for (h in rolling_ustawienia$horyzonty) {
+  wynik <- rolling_liderzy |>
+    dplyr::filter(horyzont == h, rodzina == rodzina_komentarz)
+  cat(paste0(
+    "Dla rodziny **", rodzina_komentarz, "** i horyzontu **", h,
+    " miesięcy** najniższą średnią MASE uzyskała metoda **",
+    wynik$metoda, "** (MASE = ", liczba(wynik$MASE, 3),
+    "; RMSSE = ", liczba(wynik$RMSSE, 3), ").\n\n"
+  ))
+}
+cat(paste0(
+  "Wyniki rolling-origin pochodzą z ", length(rolling_punkty),
+  " punktów startowych, które mogą mieć wspólne miesiące oceniane. ",
+  "Nie należy traktować ich błędów jako niezależnych obserwacji ",
+  "ani wybierać i ponownie oceniać na tych samych oknach bez ",
+  "osobnego testu. Końcowy zbiór walidacyjny pozostał niezmieniony."
+))
+```

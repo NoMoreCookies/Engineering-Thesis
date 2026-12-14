@@ -53,3 +53,64 @@ szczyty_prognoz <- prognozy |>
   group_by(id_wezla, .model) |>
   filter(.mean == max(.mean), n_distinct(.mean) > 1L) |>
   ungroup()
+
+
+# OCENA PROGNOZ BAZOWYCH | wszystkie modele na tej samej walidacji.
+# Mianowniki miar skalowanych pochodzą wyłącznie z treningu,
+# z sezonowych różnic w skali oryginalnej (jak w module Boxa-Coxa).
+mianowniki_bazowe <- z_panelami(trening) |>
+  arrange(id_wezla, data) |>
+  group_by(id_wezla) |>
+  mutate(roznica_sezonowa = mld_usd - lag(mld_usd, n = okres_sezonowy)) |>
+  summarise(
+    mianownik_mase = mean(abs(roznica_sezonowa), na.rm = TRUE),
+    mianownik_rmsse = mean(roznica_sezonowa^2, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+stopifnot(
+  "Mianowniki MASE / RMSSE muszą być dodatnie i skończone." =
+    all(is.finite(mianowniki_bazowe$mianownik_mase)) &&
+    all(is.finite(mianowniki_bazowe$mianownik_rmsse)) &&
+    all(mianowniki_bazowe$mianownik_mase > 0) &&
+    all(mianowniki_bazowe$mianownik_rmsse > 0)
+)
+
+ocena_prognoz_bazowych <- prognozy |>
+  transmute(id_wezla, wezel, data, model = as.character(.model), prognoza = .mean) |>
+  left_join(
+    z_panelami(walidacja) |>
+      select(id_wezla, data, rzeczywiste = mld_usd),
+    by = c("id_wezla", "data")
+  ) |>
+  left_join(mianowniki_bazowe, by = "id_wezla") |>
+  mutate(blad = rzeczywiste - prognoza)
+
+stopifnot(
+  "Ocena wymaga jednej prognozy każdego modelu na miesiąc i węzeł walidacji." =
+    nrow(ocena_prognoz_bazowych) == nrow(walidacja) * 4L &&
+    all(is.finite(ocena_prognoz_bazowych$blad)) &&
+    nrow(ocena_prognoz_bazowych |>
+      count(id_wezla, data, model) |>
+      filter(n != 1L)) == 0L
+)
+
+bledy_bazowe <- ocena_prognoz_bazowych |>
+  group_by(id_wezla, wezel, model) |>
+  summarise(
+    MAE = mean(abs(blad)),
+    RMSE = sqrt(mean(blad^2)),
+    MASE = mean(abs(blad)) / first(mianownik_mase),
+    RMSSE = sqrt(mean(blad^2) / first(mianownik_rmsse)),
+    .groups = "drop"
+  ) |>
+  arrange(id_wezla, match(model, c("Naive", "SNaive", "ETS", "ARIMA")))
+
+stopifnot(
+  "Oczekiwano czterech zestawów skończonych miar dla każdego węzła." =
+    nrow(bledy_bazowe) == nrow(wezly) * 4L &&
+    all(is.finite(as.matrix(select(bledy_bazowe, MAE, RMSE, MASE, RMSSE))))
+)
+
+bledy_bazowe_tabela <- bledy_bazowe |>
+  transmute(Szereg = wezel, Model = model, MAE, RMSE, MASE, RMSSE)

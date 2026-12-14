@@ -1,0 +1,65 @@
+{
+  "source_file": "Inzynierka_BoxCox_Uzgadnianie_RollingOrigin_3_6_12.Rmd",
+  "source_sha256": "36409e7781f9e19946598b911ea98c390e9b0390d89d5a49d975c739e4edf2c1",
+  "modules": [
+    {
+      "module": "01_dane",
+      "description": "Import, kontrola kompletności, hierarchia, podział trening/walidacja",
+      "original_heading": "# Dane",
+      "original_line": 2456,
+      "compute_chunk_count": 17,
+      "report_fragment_length": 2745
+    },
+    {
+      "module": "02_eda",
+      "description": "Struktura dochodów, sezonowość, historia, ACF, wnioski",
+      "original_heading": "## Udział kategorii w dochodach ogółem",
+      "original_line": 2634,
+      "compute_chunk_count": 10,
+      "report_fragment_length": 17622
+    },
+    {
+      "module": "03_boxcox",
+      "description": "Przesunięcie minimum do 0,5; estymacja Guerrero i diagnostyka",
+      "original_heading": "# Analiza zmienności i transformacja Boxa-Coxa",
+      "original_line": 3515,
+      "compute_chunk_count": 5,
+      "report_fragment_length": 15361
+    },
+    {
+      "module": "04_prognozy_bazowe",
+      "description": "Naive, SNaive, ETS, ARIMA – modele i ocena",
+      "original_heading": "# Prognozy bazowe",
+      "original_line": 4145,
+      "compute_chunk_count": 3,
+      "report_fragment_length": 3949
+    },
+    {
+      "module": "05_prognozy_boxcox",
+      "description": "ETS_BC i ARIMA_BC, transformacja odwrotna, metryki",
+      "original_heading": "# Prognozowanie z przesuniętą transformacją Boxa-Coxa",
+      "original_line": 4293,
+      "compute_chunk_count": 5,
+      "report_fragment_length": 7523
+    },
+    {
+      "module": "06_uzgadnianie",
+      "description": "BU, TD, MO, OLS, WLS, MinT, MIX",
+      "original_heading": "# Uzgadnianie prognoz hierarchicznych — modele jednolite i mieszane",
+      "original_line": 4753,
+      "compute_chunk_count": 9,
+      "report_fragment_length": 11889
+    },
+    {
+      "module": "07_rolling_origin",
+      "description": "Expanding-window rolling-origin, H=3/6/12 i MIX",
+      "original_heading": "# Walidacja krocząca i porównanie horyzontów prognoz",
+      "original_line": 5613,
+      "compute_chunk_count": 4,
+      "report_fragment_length": 10526
+    }
+  ],
+  "total_original_chunks": 119,
+  "moved_shared_chunks": 8,
+  "all_chunks_accounted_for": true
+}

@@ -101,8 +101,8 @@ Kontrola: minimum przesunięte >= 0,5 w treningu, wszystkie `lambda` skończone,
 
 ### 04 — Modele bazowe
 Wejście: `trening`, `walidacja`.
-Wyjście: `modele_bazowe`, `prognozy_bazowe` (Naive, SNaive, ETS, ARIMA).
-Kontrola: 10 węzłów × 12 miesięcy (lub `h_walidacji`) × 4 modele.
+Wyjście: `modele_bazowe`, `prognozy_bazowe` (Naive, SNaive, ETS, ARIMA), `bledy_bazowe` i `bledy_bazowe_tabela` (MAE, RMSE, MASE, RMSSE dla każdego węzła i modelu).
+Kontrola: 10 węzłów × 12 miesięcy (lub `h_walidacji`) × 4 modele; kompletne, skończone miary oraz dodatnie mianowniki skalowania wyliczone wyłącznie z sezonowych różnic treningu.
 
 ### 05 — Prognozy Box-Cox
 Wejście: `dane_boxcox`, `parametry_boxcox`, modele bazowe.
