@@ -31,8 +31,7 @@ bc_wykres <- function(rodzina, przyklady) {
     geom_line(linewidth = 0.7) +
     geom_point(aes(shape = seria), size = 1.5) +
     facet_wrap(~wezel, ncol = 2, scales = "free_y") +
-    scale_colour_manual(values = c(wyglad$kolory$obserwacje, paleta[2],
-                                  wyglad$kolory$modele[[rodzina]])) +
+    scale_colour_manual(values = wyglad$kolory$boxcox) +
     scale_linetype_manual(values = c("solid", "dashed", "solid")) +
     scale_shape_manual(values = c(16, 1, 17)) +
     scale_x_date(breaks = as.Date(bc_daty_oceny[seq(1, bc_h, by = 2)]),

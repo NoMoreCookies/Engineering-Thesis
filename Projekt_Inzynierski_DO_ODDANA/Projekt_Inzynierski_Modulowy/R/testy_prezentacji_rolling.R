@@ -48,7 +48,9 @@ stopifnot(identical(o$rolling_punkty, seq.int(o$rolling_ustawienia$minimum_treni
   nrow(o$rolling_wybory_skali) == length(o$rolling_punkty) * 2L * nrow(o$uzg2_meta))
 
 # Pas testu musi podlegać tej samej odwróconej osi iteracji co okna.
-wyglad <- o$wyglad
+source("R/01_cache.R")
+projekt_wczytaj_funkcje("R/00_wspolne.R", .GlobalEnv)
+wyglad <- ustawienia_wygladu()
 motyw_szeregow <- o$motyw_szeregow
 schemat <- ggplot2::ggplot_build(rolling_schemat(o$rolling_ustawienia, o$rolling_punkty,
                                               o$daty_trening, o$daty_walidacji))

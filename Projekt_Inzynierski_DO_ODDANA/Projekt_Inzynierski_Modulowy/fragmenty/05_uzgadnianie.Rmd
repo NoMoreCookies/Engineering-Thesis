@@ -63,7 +63,8 @@ wykres_zmian_bledu_05 <- function(wariant) {
     geom_col(width = 22) +
     facet_wrap(vars(panel), nrow = 1, scales = "free_y",
                labeller = label_wrap_gen(width = wyglad$wykres$zawijanie_etykiet)) +
-    scale_fill_manual(values = c("Spadek błędu" = paleta[3], "Wzrost błędu" = paleta[2])) +
+    scale_fill_manual(values = c("Spadek błędu" = wyglad$kolory$zmiana[["poprawa"]],
+                                "Wzrost błędu" = wyglad$kolory$zmiana[["pogorszenie"]])) +
     scale_x_date(date_breaks = "3 months", date_labels = "%m.%y") +
     scale_y_continuous(labels = scales::label_number(decimal.mark = ",")) +
     labs(x = NULL, y = "Zmiana błędu skalowanego", fill = NULL) +
@@ -78,9 +79,6 @@ roznica_liderow_05 <- abs(naj_wezly_05$MASE_poziomy[1L] - naj_poziomy_05$MASE_po
 nazwy_metod_05 <- c("WLS-Var" = "WLS", "MinT-Sample" = "MinT", "MinT-Shrink" = "MinT Shrink")
 nazwa_metody_05 <- function(metody) coalesce(unname(nazwy_metod_05[metody]), metody)
 nazwy_05 <- function(x) paste(paste(x$model, nazwa_metody_05(x$metoda), sep = " + "), collapse = " oraz ")
-nizsze_srednie_05 <- function(zmienna) {
-  zmienione_zestawy_05 |> filter(.data[[zmienna]] < -tolerancja_mase_05)
-}
 wagi_raport_05 <- uzg2_diagnostyka_wag |>
   filter(Rodzina %in% c("ETS", "ARIMA")) |>
   arrange(match(Rodzina, c("ETS", "ARIMA")))

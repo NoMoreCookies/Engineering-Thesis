@@ -38,20 +38,11 @@ if (nrow(pelne_lata) > 0L && suma_wplywow > 0) {
     dane = udzialy,
     podpis = "Struktura dochodów federalnych USA według kategorii",
     zrodlo = "Opracowanie własne na podstawie danych U.S. Treasury.",
-    kategoria = "kategoria",
-    wartosc = "lacznie",
-    typ = "pierscieniowy",
     kolory = paleta,
-    sortuj = TRUE,
-    procenty_legenda = FALSE,
-    procenty_wycinki = TRUE,
     prog_etykiety = 0.05,
-    napis_srodka = NULL,
-    legenda = "right",
     zawijanie_legendy = 28,
     szerokosc = 7,
-    wysokosc = 4.8,
-    zatrzymaj_pozycje = TRUE
+    wysokosc = 4.8
   )
 
 }
@@ -217,38 +208,22 @@ wpływów w pełnych latach treningowych. Ich wzorce sezonowe są mniej
 wyraźne, wpływ na grupy jest mały i nie posiadają ciekawych z punktu widzenia analizy cech.
 
 ```{r eda-przygotowanie-par, include=FALSE}
-# Łączymy istniejące implementacje bez zmiany wspólnych funkcji ani cache.
-# Podczas Knit zapisują one od razu osobne rysunki. Lokalny odbiornik
-# przechwytuje pojedynczy ggplot, a wspólny renderer osadza dopiero parę.
-# patchwork składa gotowe wykresy; nie przelicza danych ani modeli.
+# Funkcje wspólne zwracają wykresy; zapisujemy dopiero gotową parę.
 para_wykresow_eda <- function(nazwa_wezla, podpis) {
   id <- wezly$id_wezla[wezly$wezel == nazwa_wezla]
   stopifnot(length(id) == 1L)
 
-  zbuduj_historie <- wykres_szeregow
-  zbuduj_sezon <- wykres_sezonowosci
-  renderuj_pare <- renderuj_rysunki_pracy
-  environment(zbuduj_historie) <- environment()
-  environment(zbuduj_sezon) <- environment()
-  renderuj_rysunki_pracy <- function(wykresy, ...) {
-    stopifnot(length(wykresy) == 1L)
-    wykresy[[1L]]
-  }
-
-  przebieg <- zbuduj_historie(
+  przebieg <- wykres_szeregow(
     dane = historia, id_wezlow = id,
     data_walidacji = pierwszy_miesiac_walidacji,
-    kolumny = 1L, wiersze = 1L, skale = "fixed",
     rozmiar_czcionki = 9
   )
-  sezon <- zbuduj_sezon(
+  sezon <- wykres_sezonowosci(
     dane = sezony, id_wezlow = id,
-    kolumny = 1L, wiersze = 1L, skale = "fixed",
-    kolory = wyglad$kolory$sezony,
-    wyroznij_najnowszy_rok = TRUE, rozmiar_czcionki = 9
+    rozmiar_czcionki = 9
   ) + theme(axis.text.x = element_text(angle = 45, hjust = 1))
 
-  renderuj_pare(
+  renderuj_rysunki_pracy(
     wykresy = list(patchwork::wrap_plots(przebieg, sezon, nrow = 1L)),
     podpis = podpis,
     zrodlo = "Opracowanie własne na podstawie danych U.S. Treasury.",

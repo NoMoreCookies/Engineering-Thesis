@@ -16,14 +16,16 @@
 | 07_rolling_origin | `obliczenia/07_rolling_origin.R` | `sekcje/07_rolling_origin.Rmd` | `cache/07_rolling_origin.rds` | Expanding-window rolling-origin, H=3/6/12 i MIX |
 
 Dodatkowo:
-- `R/00_wspolne.R` — pakiety, kolory, motyw, oryginalne funkcje tabel i wizualizacji.
+- `R/00_wspolne.R` — pakiety, kolory i funkcje tabel oraz wykresów używane w raporcie.
 - `R/parametry.R` — **jedno źródło konfiguracji**: ścieżka CSV, źródło, nazwa sumy i horyzont walidacji.
 - `R/01_cache.R` — weryfikacja podpisu wejść, odczyt/zapis RDS i kolejność etapów (małe pliki `*.meta.rds` do kontroli aktualności).
 - `R/02_testy.R` — podstawowe kontrole wyników (uruchamiane w R).
+- `R/testy_refaktoryzacji.R` — zgodność danych, wykresów, tabel, wag i prognoz po uproszczeniu kodu.
 - `fragmenty/*.Rmd` — oryginalne sekcje opisowe, wykresy i tabele. **Nie dopasowują modeli.**
 - `raport_glowny.Rmd` — jedna całość, korzystająca z cache każdej sekcji.
 - `uruchom.R` — jeden punkt uruchomieniowy.
 - `referencja/` — oryginalny plik raportu i dotychczasowe README (bez utraty archiwum).
+- `referencja/05_prognozy_boxcox.R` — dawny, nieużywany etap prognoz na skali BC; aktywny wybór skali i prognozowanie znajdują się w module 03.
 - `MAPA_CHUNKOW.json` — każdy chunk z pełnego raportu, jego miejsce w projekcie i numer oryginalnej linii.
 
 ## 2. Pierwsze uruchomienie na Windows / RStudio
@@ -101,16 +103,8 @@ Kontrola: 10 węzłów, 7 kategorii, brak braków wejściowych, wspólne daty, s
 
 ### 02 — EDA
 Wejście: wynik etapu 01.
-Wyjście: `historia`, `pelne_lata`, `udzialy`, `sezony`, `acf_trening` i dane do wykresów/wniosków.
+Wyjście: `historia`, `pelne_lata`, `udzialy`, `sezony`, `wezly_schemat`, `grupy_schemat` i udziały grup.
 Kontrola: tylko pełne lata w odpowiednich analizach, właściwe jednostki i okres treningowy.
-
-Raport pokazuje pary wykresów przebiegu i sezonowości dla dochodów ogółem,
-obu grup, podatków od osób fizycznych, ubezpieczeń i emerytur, podatków od
-przedsiębiorstw oraz ceł. Akcyza, podatki od spadków i darowizn oraz pozostałe
-dochody pozostają w danych, schemacie hierarchii i wszystkich eksperymentach.
-ACF i porównania pierwszych różnic pozostają w cache, ale nie są prezentowane
-w module EDA. Układ par korzysta z istniejących funkcji wykresów oraz pakietu
-`patchwork`, bez zmiany kodu obliczeniowego.
 
 ### 03 — Box-Cox
 Uruchom `Rscript uruchom.R render 03` z katalogu projektu. Polecenie przelicza potrzebne etapy i zapisuje PDF w `wyniki/03_boxcox.pdf`. Git śledzi kopię w `sekcje/03_boxcox.pdf`. Po kompilacji odtwórz ją w PowerShell poleceniem `Copy-Item -LiteralPath wyniki/03_boxcox.pdf -Destination sekcje/03_boxcox.pdf -Force`.
@@ -263,3 +257,45 @@ Usunięto również awaryjne przypisanie `params <- ...` z `R/00_wspolne.R`. Szc
 ## Aktualizacja 2026-11-22 – inicjalizacja `params` (v3)
 
 Wszystkie samodzielne dokumenty `.Rmd` odczytują `params` wyłącznie z `R/parametry.R` w chunku inicjalizacyjnym. W YAML nie deklarujemy `params:`. Zob. `POPRAWKA_PARAMS_V3.md`.
+
+## Uproszczenie kodu (2026-12-16)
+
+Funkcje prezentacji obsługują warianty wykorzystywane w obecnych sekcjach.
+Funkcje historii i sezonowości zwracają pojedyncze obiekty ggplot, które
+`para_wykresow_eda()` łączy i osadza w raporcie. Usunięto nieużywane opcje
+wykresu kołowego, dawną diagnostykę ACF/Boxa-Coxa, pomocnicze tabele i wykresy
+oraz podsumowania rolling-origin dla pojedynczego kroku H. Ocena pierwszych
+H miesięcy, modele, transformacje, uzgodnienia i ich ustawienia pozostają te same.
+
+Starsze RDS nadal można odczytać. Odczyt przywraca dane i aktualne definicje
+funkcji ze źródeł; nowy zapis RDS nie przechowuje już kopii funkcji.
+Zmiana źródeł unieważnia dotychczasowe podpisy cache zgodnie z mechanizmem
+runnera. Refaktoryzacja nie nadpisuje istniejących wyników.
+
+Porównanie z wynikami i funkcjami ze starego cache:
+
+```powershell
+Rscript R/testy_refaktoryzacji.R
+Rscript R/testy_refaktoryzacji.R --modele
+```
+
+Druga komenda dodatkowo dopasowuje modele końcowego testu i pierwszego okna
+rolling-origin, porównując wyniki z cache bez jego zapisywania. Opcjonalny
+pierwszy argument to katalog kopii źródeł sprzed zmian. Po zapisaniu cache
+nową wersją kodu taka kopia jest potrzebna do porównania ze starymi funkcjami.
+Kontrole obejmują
+15 wykresów, tabele HTML/LaTeX, import, podział danych, wszystkie uzgodnienia
+końcowego testu oraz Boxa-Coxa i mianowniki we wszystkich długościach okien.
+
+Raport pokazuje pary wykresów przebiegu i sezonowości dla dochodów ogółem,
+obu grup, podatków od osób fizycznych, ubezpieczeń i emerytur, podatków od
+przedsiębiorstw oraz ceł. Akcyza, podatki od spadków i darowizn oraz pozostałe
+dochody pozostają w danych, schemacie hierarchii i wszystkich eksperymentach.
+Starsze RDS nadal zawierają ACF i porównania pierwszych różnic; aktualny
+moduł EDA ich nie oblicza. Układ par korzysta z funkcji zwracających wykresy
+ggplot oraz pakietu `patchwork`, zachowując dotychczasowe dane i wygląd.
+
+Kolory wykresów są zdefiniowane w `ustawienia_wygladu()` w `R/00_wspolne.R`.
+Poprawę błędu oznacza zieleń, pogorszenie ceglasty, a brak zmiany biel.
+Porównania Boxa-Coxa używają tych samych barw wariantów dla ETS i ARIMA.
+Odczyt cache odświeża paletę ze źródeł bez zmiany zapisanych wyników.

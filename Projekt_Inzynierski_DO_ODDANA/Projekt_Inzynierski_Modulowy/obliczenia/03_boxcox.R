@@ -54,6 +54,10 @@ bc_przygotuj <- function(proba) {
       przesuniecie = pmax(0, minimum_boxcox - minimum),
       minimum_po = minimum + przesuniecie
     )
+  # Wszystkie próby projektu mają co najmniej dwa sezony i zmienne szeregi.
+  stopifnot(all(parametry_boxcox$liczba_obserwacji >= 2L * okres_sezonowy),
+            all(is.finite(parametry_boxcox$odchylenie_szeregu)),
+            all(parametry_boxcox$odchylenie_szeregu > 0))
 
   # Dane do estymacji parametru: zawsze dodatnie po przesunięciu.
   przesuniete_boxcox <- z_panelami(proba) |>
@@ -75,34 +79,20 @@ bc_przygotuj <- function(proba) {
   lambda_boxcox <- przesuniete_boxcox |>
     group_by(id_wezla) |>
     summarise(
-      lambda = if (
-        n() >= 2L * okres_sezonowy &&
-        is.finite(sd(wartosc_przesunieta)) &&
-        sd(wartosc_przesunieta) > 0
-      ) {
-        unname(forecast::BoxCox.lambda(
+      lambda = unname(forecast::BoxCox.lambda(
           bc_ts(wartosc_przesunieta, data),
           method = "guerrero",
           lower = 0,
           upper = 1
-        ))
-      } else {
-        NA_real_
-      },
+        )),
       .groups = "drop"
     )
 
   parametry_boxcox <- parametry_boxcox |>
     left_join(lambda_boxcox, by = "id_wezla") |>
     mutate(
-      status = case_when(
-        liczba_obserwacji < 2L * okres_sezonowy ~ "Za mało obserwacji",
-        !is.finite(odchylenie_szeregu) |
-          odchylenie_szeregu <= 0 ~ "Brak zmienności",
-        !is.finite(lambda) ~ "Nie wyznaczono lambda",
-        przesuniecie > 0 ~ "Transformacja z przesunięciem",
-        TRUE ~ "Transformacja bez przesunięcia"
-      )
+      status = if_else(przesuniecie > 0, "Transformacja z przesunięciem",
+                       "Transformacja bez przesunięcia")
     ) |>
     arrange(id_wezla)
 
@@ -113,11 +103,7 @@ bc_przygotuj <- function(proba) {
     ) |>
     group_by(id_wezla) |>
     mutate(
-      wartosc_boxcox = if (is.finite(first(lambda))) {
-        as.numeric(forecast::BoxCox(wartosc_przesunieta, first(lambda)))
-      } else {
-        rep(NA_real_, n())
-      }
+      wartosc_boxcox = as.numeric(forecast::BoxCox(wartosc_przesunieta, first(lambda)))
     ) |>
     ungroup()
 
@@ -125,12 +111,7 @@ bc_przygotuj <- function(proba) {
   dane_boxcox <- dane_boxcox |>
     group_by(id_wezla) |>
     mutate(
-      wartosc_odtworzona = if (is.finite(first(lambda))) {
-        forecast::InvBoxCox(wartosc_boxcox, first(lambda)) -
-          first(przesuniecie)
-      } else {
-        rep(NA_real_, n())
-      }
+      wartosc_odtworzona = forecast::InvBoxCox(wartosc_boxcox, first(lambda)) - first(przesuniecie)
     ) |>
     ungroup()
 
@@ -290,11 +271,6 @@ stopifnot(nrow(bc_decyzje) == 2L * nrow(wezly),
 
 # Po zamknięciu decyzji ponownie szacujemy parametry na całym treningu.
 bc_pelny <- bc_przygotuj(bc_trening)
-parametry_boxcox <- bc_pelny$parametry
-przesuniete_boxcox <- bc_pelny$przesuniete
-lambda_boxcox <- bc_pelny$lambda
-dane_boxcox <- bc_pelny$dane
-
 bc_dopasowanie <- bc_prognozuj(bc_trening, bc_pelny, h_walidacji, zapisz_reszty = TRUE)
 bc_kandydaci <- bc_dopasowanie$prognozy
 bc_reszty_kandydatow <- bc_dopasowanie$reszty
@@ -316,130 +292,3 @@ stopifnot(nrow(bc_prognozy_finalne) == 4L * nrow(wezly) * h_walidacji,
           setequal(bc_prognozy_finalne$data, daty_walidacji),
           nrow(distinct(bc_prognozy_finalne, id_wezla, model, bc)) == nrow(bc_plan))
 rm(bc_pelny)
-
-# Diagnostyka korekty średniej w wybranych prognozach po ponownej estymacji.
-# Nie używamy informacji o zrealizowanych wpływach z okresu końcowego.
-bc_korekta <- bc_kandydaci |>
-  filter(bc) |>
-  semi_join(bc_plan, by = c("id_wezla", "model", "bc")) |>
-  left_join(select(parametry_boxcox, id_wezla, lambda, przesuniecie), by = "id_wezla") |>
-  left_join(
-    bc_kandydaci |> filter(!bc) |> select(id_wezla, model, data, bez_bc = prognoza),
-    by = c("id_wezla", "model", "data")
-  ) |>
-  mutate(sigma_bc = sqrt(wariancja_bc), korekta = prognoza - bez_korekty)
-stopifnot(nrow(bc_korekta) == sum(bc_decyzje$bc) * h_walidacji,
-          all(is.finite(bc_korekta$bez_bc)),
-          all(is.finite(bc_korekta$korekta)))
-
-# Diagnostyka pełnego treningu. Jej wyniki nie uczestniczą w wyborze skali.
-bloki_boxcox <- z_panelami(bc_trening) |>
-  arrange(id_wezla, data) |>
-  group_by(id_wezla) |>
-  mutate(
-    pozycja = row_number(),
-    pomin_poczatek = n() %% okres_sezonowy
-  ) |>
-  filter(pozycja > pomin_poczatek) |>
-  mutate(blok = (row_number() - 1L) %/% okres_sezonowy + 1L) |>
-  ungroup() |>
-  select(-pozycja, -pomin_poczatek)
-
-stopifnot(
-  "Każdy blok diagnostyczny musi mieć 12 miesięcy." =
-    all((bloki_boxcox |>
-           count(id_wezla, blok))$n == okres_sezonowy)
-)
-
-tabela_statusu_boxcox <- parametry_boxcox |>
-  transmute(
-    Szereg = wezel,
-    `Min. przed` = minimum,
-    `Niedodatnie` = niedodatnie,
-    `Stała c` = przesuniecie,
-    `Min. po` = minimum_po,
-    `Lambda` = lambda
-  )
-
-obserwacje_niedodatnie_boxcox <- z_panelami(bc_trening) |>
-  filter(mld_usd <= 0) |>
-  arrange(id_wezla, data) |>
-  transmute(
-    Szereg = wezel,
-    `Miesiąc` = format(as.Date(data), "%Y-%m"),
-    `Wpływy (mld USD)` = mld_usd
-  )
-
-# Do statystyk wybieramy pełne bloki po 12 miesięcy.
-statystyki_boxcox <- bloki_boxcox |>
-  select(id_wezla, data, blok) |>
-  inner_join(dane_boxcox, by = c("id_wezla", "data")) |>
-  group_by(id_wezla, wezel, panel, blok) |>
-  summarise(
-    srednia_przed = mean(mld_usd),
-    sd_przed = sd(mld_usd),
-    srednia_po = if (all(is.finite(wartosc_boxcox))) {
-      mean(wartosc_boxcox)
-    } else {
-      NA_real_
-    },
-    sd_po = if (all(is.finite(wartosc_boxcox))) {
-      sd(wartosc_boxcox)
-    } else {
-      NA_real_
-    },
-    .groups = "drop"
-  )
-
-
-# MIARY POMOCNICZE | korelacja poziomu ze zmiennością oraz CV odchyleń
-# standardowych w kolejnych blokach. Porównania tylko w obrębie węzła.
-
-korelacja_boxcox <- function(x, y) {
-  poprawne <- is.finite(x) & is.finite(y)
-  if (sum(poprawne) < 4L ||
-      dplyr::n_distinct(x[poprawne]) < 2L ||
-      dplyr::n_distinct(y[poprawne]) < 2L) {
-    return(NA_real_)
-  }
-  cor(x[poprawne], y[poprawne], method = "spearman")
-}
-
-cv_boxcox <- function(x) {
-  if (length(x) < 2L || any(!is.finite(x)) || mean(x) <= 0) {
-    return(NA_real_)
-  }
-  sd(x) / mean(x)
-}
-
-ocena_boxcox <- statystyki_boxcox |>
-  group_by(id_wezla, wezel) |>
-  summarise(
-    cv_sd_przed = cv_boxcox(sd_przed),
-    cv_sd_po = cv_boxcox(sd_po),
-    rho_przed = korelacja_boxcox(srednia_przed, sd_przed),
-    rho_po = korelacja_boxcox(srednia_po, sd_po),
-    .groups = "drop"
-  ) |>
-  left_join(parametry_boxcox, by = c("id_wezla", "wezel")) |>
-  arrange(id_wezla)
-
-# Jawna kontrola interpretacji: brak λ oznacza brak transformacji,
-# a nie przyjęcie λ=0 ani λ=1.
-tabela_boxcox <- ocena_boxcox |>
-  transmute(
-    Szereg = wezel,
-    `Min. przed` = minimum,
-    `Stała c` = przesuniecie,
-    `Min. po` = minimum_po,
-    `Lambda` = lambda,
-    `CV SD przed` = cv_sd_przed,
-    `CV SD po` = cv_sd_po
-  )
-
-tabela_korelacji_boxcox <- ocena_boxcox |>
-  transmute(
-    Szereg = wezel,
-    `Spearman przed` = rho_przed,
-    `Spearman po` = rho_po
-  )

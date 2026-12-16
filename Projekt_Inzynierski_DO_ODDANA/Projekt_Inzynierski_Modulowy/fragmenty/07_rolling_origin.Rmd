@@ -11,25 +11,17 @@ ro_12 <- ro_zmiany |> dplyr::filter(horyzont == ro_H, metoda %in% rolling_metody
 ro_baza <- ro_12 |> dplyr::filter(metoda == "BASE") |> dplyr::arrange(MASE)
 ro_okna <- rolling_agreguj_bledy(rolling_bledy, rolling_ustawienia$horyzonty,
                                  c("n_trening", "poczatek"))
-ro_okna_zmiany <- rolling_zmiany(ro_okna, c("n_trening", "poczatek", "rodzina", "horyzont"))
 ro_bc <- rolling_wybory_skali |>
   dplyr::group_by(id_wezla, model) |>
   dplyr::summarise(bez = mean(MASE_FALSE), po = mean(MASE_TRUE),
                    wybor_bc = sum(bc), .groups = "drop") |>
   dplyr::mutate(zmiana = 100 * (po / bez - 1)) |>
   dplyr::left_join(dplyr::select(uzg2_meta, id_wezla, wezel), by = "id_wezla")
-ro_bc_srednie <- rolling_wybory_skali |>
-  dplyr::group_by(model) |>
-  dplyr::summarise(bez = mean(MASE_FALSE), po = mean(MASE_TRUE), wybor_bc = sum(bc),
-                   liczba = dplyr::n(), .groups = "drop") |>
-  dplyr::mutate(zmiana = 100 * (po / bez - 1))
 ro_poziomy <- rolling_miary_wezel |>
   dplyr::filter(horyzont == ro_H, metoda %in% rolling_metody_raportu) |>
   dplyr::group_by(rodzina, metoda, poziom) |>
   dplyr::summarise(MASE = mean(MASE), RMSSE = mean(RMSSE), .groups = "drop") |>
   rolling_zmiany(c("rodzina", "poziom"))
-ro_liderzy <- rolling_lider(ro_zmiany |> dplyr::filter(metoda %in% rolling_metody_raportu),
-                           c("horyzont", "rodzina"))
 # Ten sam zapis etapu 05, z którego korzystają wcześniejsze rozdziały.
 # H=3/6 uzyskujemy z istniejących prognoz testowych, bez estymacji.
 ro_test_bledy <- uzg2_prognozy |>
@@ -107,7 +99,7 @@ Najniższe MASE i RMSSE osiąga ETS. MIX nie poprawia jego wyniku: różnica MAS
 ro_pudelka <- ro_okna |> dplyr::filter(horyzont == ro_H, metoda == "BASE") |>
   dplyr::mutate(rodzina = factor(rodzina, levels = ro_baza$rodzina)) |>
   tidyr::pivot_longer(c(MASE, RMSSE), names_to = "miara", values_to = "blad")
-ro_kolory <- c(wyglad$kolory$modele, MIX = wyglad$kolory$granica)
+ro_kolory <- wyglad$kolory$modele
 g <- ggplot2::ggplot(ro_pudelka, ggplot2::aes(rodzina, blad, fill = rodzina)) +
   ggplot2::geom_boxplot(width = 0.6, outlier.shape = NA, alpha = 0.65) +
   ggplot2::geom_point(position = ggplot2::position_jitter(width = 0.07, seed = 7), size = 1.1) +
@@ -121,12 +113,6 @@ renderuj_rysunki_pracy(list(g), "Rozkład dokładności BASE w 15 iteracjach, H 
   szerokosc = 7, wysokosc = 3.7)
 ```
 
-```{r rolling-bazowe-statystyki, include=FALSE}
-ro_wygrane <- ro_okna |> dplyr::filter(horyzont == ro_H, metoda == "BASE") |>
-  dplyr::group_by(n_trening) |> dplyr::slice_min(MASE, n = 1, with_ties = FALSE) |>
-  dplyr::ungroup() |> dplyr::count(rodzina)
-ro_zakres <- ro_okna |> dplyr::filter(horyzont == ro_H, metoda == "BASE", rodzina == "ETS")
-```
 
 Największe różnice w dokładności prognoz widoczne są pomiędzy modelem Naive a pozostałymi modelami. Rozkłady błędów dla ETS, ARIMA, MIX oraz Seasonal Naive są do siebie zbliżone. W przypadku ETS można jednak zauważyć niższe wartości maksymalnych błędów według obu analizowanych miar.
 
@@ -145,8 +131,10 @@ ro_bc_wykres <- ro_bc |> dplyr::mutate(
   opis = paste0(ro_fmt(zmiana, 1), "% (", wybor_bc, "/", length(rolling_punkty), ")"))
 g <- ggplot2::ggplot(ro_bc_wykres, ggplot2::aes(model, wezel, fill = zmiana)) +
   ggplot2::geom_tile(colour = "white") +
-  ggplot2::geom_text(ggplot2::aes(label = opis), size = 3, colour = wyglad$kolory$tekst) +
-  ggplot2::scale_fill_gradient2(low = "#70B9AD", mid = "white", high = "#D6A98A", midpoint = 0,
+  ggplot2::geom_text(ggplot2::aes(label = opis,
+    colour = ggplot2::after_scale(kolor_etykiety(fill))), size = 3, show.legend = FALSE) +
+  ggplot2::scale_fill_gradient2(low = wyglad$kolory$zmiana[["poprawa"]],
+    mid = wyglad$kolory$zmiana[["zero"]], high = wyglad$kolory$zmiana[["pogorszenie"]], midpoint = 0,
                                 name = "Zmiana MASE (%)") +
   ggplot2::labs(x = NULL, y = NULL) + motyw_szeregow + ggplot2::theme(legend.position = "bottom")
 renderuj_rysunki_pracy(list(g), "Box–Cox: zmiana MASE na wewnętrznych oknach 12-miesięcznych",
@@ -230,16 +218,15 @@ ro_limit_mapy <- ceiling(max(abs(ro_poz_dlugie$zmiana)) / 10) * 10
 ro_mapa_poziomow <- function(wybrana_miara) {
   dane <- ro_poz_dlugie |> dplyr::filter(miara == wybrana_miara)
   ggplot2::ggplot(dane, ggplot2::aes(poziom, metoda, fill = zmiana)) +
-    ggplot2::geom_tile(colour = "#DEE6EE", linewidth = 0.35) +
+    ggplot2::geom_tile(colour = wyglad$kolory$siatka, linewidth = 0.35) +
     ggplot2::geom_text(ggplot2::aes(label = opis,
-      colour = abs(zmiana) > 0.6 * ro_limit_mapy), size = 2.8) +
+      colour = ggplot2::after_scale(kolor_etykiety(fill))), size = 2.8, show.legend = FALSE) +
     ggplot2::facet_grid(. ~ rodzina) +
-    ggplot2::scale_fill_gradient2(low = "#21866B", mid = "white", high = "#C55241",
+    ggplot2::scale_fill_gradient2(low = wyglad$kolory$zmiana[["poprawa"]],
+      mid = wyglad$kolory$zmiana[["zero"]], high = wyglad$kolory$zmiana[["pogorszenie"]],
       midpoint = 0, limits = c(-ro_limit_mapy, ro_limit_mapy),
       name = paste0("Zmiana ", wybrana_miara, " (%)"),
       labels = scales::label_number(decimal.mark = ",", suffix = "%")) +
-    ggplot2::scale_colour_manual(values = c(`FALSE` = wyglad$kolory$tekst, `TRUE` = "white"),
-      guide = "none") +
     ggplot2::scale_x_discrete(expand = ggplot2::expansion(add = 0)) +
     ggplot2::scale_y_discrete(expand = ggplot2::expansion(add = 0)) +
     ggplot2::labs(x = NULL, y = NULL) + motyw_szeregow +

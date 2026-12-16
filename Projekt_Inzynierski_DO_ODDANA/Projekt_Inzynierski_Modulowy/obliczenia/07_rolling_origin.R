@@ -1,10 +1,7 @@
 # 07_rolling_origin: lokalny wybór skali jak w module 03 i uzgadnianie prognoz.
 # Zasada: NIE rysuje i NIE generuje tabel w PDF. Wyniki zapisuje zewnętrzny runner.
 
-# ===== ORYGINALNY CHUNK: rolling-konfiguracja (linia 5648) =====
-# ============================================================
 # KONFIGURACJA ROLLING-ORIGIN — odrębna od h_walidacji
-# ============================================================
 rolling_ustawienia <- list(
   minimum_trening = 72L,     # Sześć pełnych cykli miesięcznych.
   krok_poczatku = 3L,        # Kolejne początki co trzy miesiące.
@@ -30,8 +27,6 @@ rolling_modele <- c("Naive", "SNaive", "ETS", "ARIMA")
 rolling_rodziny <- c(rolling_modele, if (rolling_ustawienia$oblicz_mix) "MIX")
 rolling_daty_poczatkow <- as.Date(daty_trening[rolling_punkty])
 
-
-# ===== ORYGINALNY CHUNK: rolling-funkcje-modeli (linia 5713) =====
 # Wybór skali na ostatnich 12 miesiącach wyłącznie lokalnego treningu.
 # Korzystamy z tych samych modeli, lambda [0, 1] i korekty co w module 03.
 rolling_wybierz_skale <- function(ucz) {
@@ -63,12 +58,6 @@ rolling_wybierz_skale <- function(ucz) {
   oceny
 }
 
-#' Dopasowuje cztery metody po lokalnym wyborze skali dla ETS i ARIMA.
-#' @param ucz Hierarchiczny tsibble z obserwacjami treningowymi.
-#' @param przyszle Hierarchiczny tsibble z miesiącami do prognozowania.
-#' @param z_resztami Czy obliczyć dodatkowo reszty jednokrokowe.
-#' @return Lista: prognozy i reszty w mld USD, parametry BC, wybór skali.
-#' @details Wybór i ponowna estymacja wykorzystują wyłącznie ucz.
 rolling_dopasuj_okno <- function(ucz, przyszle, z_resztami = TRUE) {
   daty_ucz <- sort(unique(ucz$data))
   daty_przyszle <- sort(unique(przyszle$data))
@@ -112,23 +101,14 @@ rolling_dopasuj_okno <- function(ucz, przyszle, z_resztami = TRUE) {
        parametry = przygotowane$parametry, wybor_skali = wybor_skali)
 }
 
-# ============================================================
 # rolling_wybierz_modele() — wewnętrzne 12 miesięcy dla MIX
-# ============================================================
-#' Wybiera rodzinę o najmniejszym RMSE w każdym węźle.
-#' @param ucz Wyłącznie lokalny trening bieżącego punktu startowego.
-#' @return Tabela id_wezla i model; nie używa zewnętrznej walidacji.
-#' @details Cztery metody; ETS i ARIMA wybierają skalę na wcześniejszym oknie.
-#' @examples # rolling_wybierz_modele(fragment_treningu)
 rolling_wybierz_modele <- function(ucz) {
-  # --- 1. Chronologiczny podział lokalnego treningu ----------
   daty <- sort(unique(ucz$data))
   stopifnot(length(daty) >= 5L * okres_sezonowy)
   h_wew <- 12L
   ucz_wew <- dplyr::filter(ucz, data %in% head(daty, -h_wew))
   test_wew <- dplyr::filter(ucz, data %in% tail(daty, h_wew))
 
-  # --- 2. Modele na wcześniejszych obserwacjach -------------
   wew <- rolling_dopasuj_okno(ucz_wew, test_wew, z_resztami = FALSE)
   rzeczywiste <- z_panelami(test_wew) |>
     dplyr::transmute(id_wezla, data, rzeczywiste = mld_usd)
@@ -141,7 +121,6 @@ rolling_wybierz_modele <- function(ucz) {
     ) |>
     dplyr::mutate(kolejnosc = match(model, rolling_modele)) |>
     dplyr::arrange(id_wezla, RMSE, kolejnosc)
-  # --- 3. Jedna rodzina na węzeł -----------------------------
   wyb <- wyniki |>
     dplyr::group_by(id_wezla) |>
     dplyr::slice_head(n = 1L) |>
@@ -153,20 +132,8 @@ rolling_wybierz_modele <- function(ucz) {
   wyb
 }
 
-
-# ===== ORYGINALNY CHUNK: rolling-funkcje-uzgadniania (linia 5900) =====
-# ============================================================
 # rolling_macierz_reszt() — reszty jednej rodziny lub MIX
-# ============================================================
-#' Tworzy macierz błędów w kolejności 10 węzłów macierzy S.
-#' @param reszty Ramka z id_wezla, data, model, blad.
-#' @param model Nazwa jednolitej rodziny lub NULL dla MIX.
-#' @param wybrane Tabela wyboru id_wezla/model w wariancie MIX.
-#' @return Macierz błędów w mld USD, z kompletnymi wspólnymi datami.
-#' @details Pierwsze brakujące reszty usuwa identycznie dla wszystkich węzłów.
-#' @examples # rolling_macierz_reszt(reszty, model = "ARIMA")
 rolling_macierz_reszt <- function(reszty, model = NULL, wybrane = NULL) {
-  # --- 1. Wybór rodziny -------------------------------------
   if (is.null(wybrane)) {
     stopifnot(length(model) == 1L, model %in% rolling_modele)
     d <- dplyr::filter(reszty, .data$model == .env$model)
@@ -175,30 +142,10 @@ rolling_macierz_reszt <- function(reszty, model = NULL, wybrane = NULL) {
               !anyDuplicated(wybrane$id_wezla))
     d <- dplyr::inner_join(reszty, wybrane, by = c("id_wezla", "model"))
   }
-  # --- 2. Identyczne daty i uporządkowane kolumny ----------
-  stopifnot(!anyDuplicated(d[c("id_wezla", "data")]))
-  szerokie <- d |>
-    dplyr::mutate(kolumna = paste0("id_", id_wezla)) |>
-    dplyr::select(data, kolumna, blad) |>
-    tidyr::pivot_wider(names_from = kolumna, values_from = blad) |>
-    dplyr::arrange(data)
-  kolumny <- paste0("id_", uzg2_meta$id_wezla)
-  stopifnot(all(kolumny %in% names(szerokie)))
-  E <- as.matrix(szerokie[, kolumny, drop = FALSE])
-  E <- E[stats::complete.cases(E) &
-           apply(E, 1, function(w) all(is.finite(w))), , drop = FALSE]
-  stopifnot(nrow(E) >= ncol(E) + 3L)
-  E
+  macierz_reszt_wezlow(d, uzg2_meta)
 }
 
-# ============================================================
 # rolling_mianowniki() — MASE i RMSSE dla każdego okna
-# ============================================================
-#' Oblicza sezonowe mianowniki metryk tylko z bieżącego treningu.
-#' @param ucz Lokalny hierarchiczny tsibble.
-#' @return Tabela id_wezla, mianownik_mase i mianownik_rmsse.
-#' @details RMSSE wykorzystuje średnią kwadratów różnic z lagiem 12.
-#' @examples # rolling_mianowniki(fragment_treningu)
 rolling_mianowniki <- function(ucz) {
   dane <- z_panelami(ucz) |>
     dplyr::arrange(id_wezla, data) |>
@@ -216,16 +163,8 @@ rolling_mianowniki <- function(ucz) {
   dane
 }
 
-# ============================================================
 # rolling_jeden_poczatek() — wszystkie rodziny i metody
-# ============================================================
-#' Prognozuje, uzgadnia i sprawdza jeden punkt rolling-origin.
-#' @param n_trening Liczba pierwszych miesięcy pierwotnego treningu.
-#' @return Lista: prognozy, mianowniki, wybór MIX, diagnostyka.
-#' @details Nie wykorzystuje żadnej obserwacji z końcowej walidacji.
-#' @examples # rolling_jeden_poczatek(rolling_punkty[1])
 rolling_jeden_poczatek <- function(n_trening) {
-  # --- 1. Chronologiczny punkt startowy ---------------------
   stopifnot(n_trening %in% rolling_punkty)
   daty_ucz <- daty_trening[seq_len(n_trening)]
   indeks_przyszlosci <- seq.int(
@@ -239,7 +178,6 @@ rolling_jeden_poczatek <- function(n_trening) {
   stopifnot(max(daty_ucz) < min(daty_przyszle),
             max(daty_przyszle) <= max(daty_trening))
 
-  # --- 2. Wszystkie modele i wybór MIX ----------------------
   dopasowanie <- rolling_dopasuj_okno(ucz, przyszle, z_resztami = TRUE)
   wyb <- if (rolling_ustawienia$oblicz_mix) rolling_wybierz_modele(ucz) else NULL
   prog <- dopasowanie$prognozy
@@ -255,7 +193,6 @@ rolling_jeden_poczatek <- function(n_trening) {
   }
   stopifnot(nrow(prog) == nrow(przyszle) * length(rolling_rodziny))
 
-  # --- 3. Wagi i udziały tylko z lokalnego treningu ---------
   hist_dane <- z_panelami(ucz) |>
     dplyr::group_by(id_wezla) |>
     dplyr::summarise(suma = sum(mld_usd), .groups = "drop")
@@ -278,7 +215,6 @@ rolling_jeden_poczatek <- function(n_trening) {
     )
   }
 
-  # --- 4. Uzgodnienia dla 12 miesięcy i wszystkich rodzin ---
   wyniki <- vector("list", length(rolling_rodziny) *
                      length(daty_przyszle) * length(uzg2_metody))
   licznik <- 0L
@@ -333,11 +269,7 @@ rolling_jeden_poczatek <- function(n_trening) {
   )
 }
 
-
-# ===== ORYGINALNY CHUNK: rolling-obliczenia (linia 6088) =====
-# ============================================================
 # WYKONANIE — każda iteracja używa własnej historii i parametrów
-# ============================================================
 # Każdy punkt startowy ma własny RDS: w razie przerwania wznawiamy bez
 # przeliczania zakończonych okien; podpis zawiera hash kodu i zależności.
 dir.create(file.path("cache", "rolling"), recursive = TRUE, showWarnings = FALSE)
@@ -375,7 +307,6 @@ rolling_wybory_skali <- dplyr::bind_rows(
 rolling_diagnostyka <- dplyr::bind_rows(
   lapply(rolling_wyniki_okien, `[[`, "diagnostyka")
 )
-# --- 1. Walidacja bez przecieku informacji ------------------
 stopifnot(
   nrow(rolling_prognozy) == length(rolling_punkty) *
     nrow(uzg2_meta) * rolling_ustawienia$maksimum_horyzontu *
@@ -387,7 +318,6 @@ stopifnot(
   setequal(sort(unique(rolling_prognozy$krok)),
            seq_len(rolling_ustawienia$maksimum_horyzontu))
 )
-# --- 2. Każda prognoza do odpowiedniej obserwacji ----------
 rolling_dane_obserwowane <- z_panelami(trening) |>
   dplyr::select(id_wezla, data, rzeczywiste = mld_usd)
 rolling_bledy <- rolling_prognozy |>
@@ -406,7 +336,6 @@ stopifnot(
   all(is.finite(rolling_bledy$blad_skalowany)),
   all(is.finite(rolling_bledy$blad_kwadrat_skalowany))
 )
-# --- 3. Błędy skumulowane do H = 3, 6 i 12 -----------------
 rolling_miary_wezel <- dplyr::bind_rows(lapply(
   rolling_ustawienia$horyzonty,
   function(H) {
@@ -426,31 +355,12 @@ rolling_miary_wezel <- dplyr::bind_rows(lapply(
 )) |>
   dplyr::left_join(dplyr::select(uzg2_meta, id_wezla, wezel, poziom),
                    by = "id_wezla")
-# --- 4. Ocena dokładnie w krokach 3/6/12 -------------------
-rolling_miary_krok <- rolling_bledy |>
-  dplyr::filter(krok %in% rolling_ustawienia$horyzonty) |>
-  dplyr::group_by(id_wezla, rodzina, metoda, krok) |>
-  dplyr::summarise(
-    MAE = mean(abs(blad)), RMSE = sqrt(mean(blad^2)),
-    MASE = mean(blad_skalowany),
-    RMSSE = sqrt(mean(blad_kwadrat_skalowany)),
-    .groups = "drop"
-  ) |>
-  dplyr::left_join(dplyr::select(uzg2_meta, id_wezla, wezel, poziom),
-                   by = "id_wezla")
-# --- 5. Średnia opisowa po dziesięciu węzłach --------------
 rolling_podsumowanie <- rolling_miary_wezel |>
   dplyr::group_by(horyzont, rodzina, metoda) |>
   dplyr::summarise(
     MASE = mean(MASE), RMSSE = mean(RMSSE),
     `Średnie MAE` = mean(MAE), `Średnie RMSE` = mean(RMSE),
     .groups = "drop"
-  )
-rolling_podsumowanie_krok <- rolling_miary_krok |>
-  dplyr::group_by(krok, rodzina, metoda) |>
-  dplyr::summarise(
-    MASE = mean(MASE), RMSSE = mean(RMSSE),
-    `Średnie RMSE` = mean(RMSE), .groups = "drop"
   )
 stopifnot(
   nrow(rolling_miary_wezel) == length(rolling_rodziny) *

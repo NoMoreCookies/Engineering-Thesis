@@ -20,6 +20,7 @@ header-includes:
   - \setmainfont{EB Garamond}
   - \usepackage{colortbl}
   - \usepackage{xcolor}
+  - \AtBeginDocument{\renewcommand{\listtablename}{Spis tabel}\renewcommand{\listfigurename}{Spis rysunków}}
 ---
 
 ```{r przygotowanie-raportu-glownego, include=FALSE}
@@ -37,6 +38,25 @@ source(file.path(root,"R","01_cache.R"), local=TRUE)
 source(file.path(root,"R","00_wspolne.R"), local=TRUE)
 ```
 
+\clearpage
+\phantomsection
+\addcontentsline{toc}{section}{Spis tabel}
+\begingroup
+\setstretch{1}
+\setlength{\parskip}{0pt}
+\listoftables
+\endgroup
+
+\clearpage
+\phantomsection
+\addcontentsline{toc}{section}{Spis rysunków}
+\begingroup
+\setstretch{1}
+\setlength{\parskip}{0pt}
+\listoffigures
+\endgroup
+
+\clearpage
 
 ```{r raport-sekcja-00, results='asis'}
 cat(knitr::knit_child(file.path(root, "fragmenty", "00_wstep.Rmd"),

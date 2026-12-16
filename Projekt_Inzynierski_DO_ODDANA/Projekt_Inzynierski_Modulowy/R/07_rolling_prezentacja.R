@@ -42,15 +42,6 @@ rolling_lider <- function(dane, grupy, miara = "MASE") {
     dplyr::ungroup()
 }
 
-rolling_kolory_metod <- function() c(
-  BASE = wyglad$kolory$obserwacje, BU = wyglad$kolory$modele[["SNaive"]],
-  `TD-H` = "#B35B00", `TD-P` = "#D97724", `MO-H` = "#0067A5", `MO-P` = "#85388F",
-  OLS = wyglad$kolory$modele[["ETS"]], `WLS-Var` = wyglad$kolory$acf_roczne,
-  `WLS-Struct` = wyglad$kolory$modele[["Naive"]],
-  `MinT-Sample` = "#56733B",
-  `MinT-Shrink` = wyglad$kolory$modele[["ARIMA"]]
-)
-
 rolling_tabela_uzgodnien <- function(dane, rodzina) {
   d <- dplyr::filter(dane, .data$rodzina == .env$rodzina)
   if (!nrow(d)) return(invisible(NULL))
@@ -96,9 +87,7 @@ rolling_schemat <- function(ustawienia, punkty, daty_uczenia, daty_testu) {
       (tail(granice, 1) - granice[koniec + 1L]) / 2,
       y = mean(range(pozycje)), label = "Test\nkońcowy\npoza RO", size = 3,
       colour = wyglad$kolory$tekst) +
-    ggplot2::scale_fill_manual(values = c(Trening = wyglad$kolory$modele[["ETS"]],
-      Walidacja = wyglad$kolory$modele[["SNaive"]],
-      `Test końcowy (niewykorzystywany)` = wyglad$kolory$panel),
+    ggplot2::scale_fill_manual(values = wyglad$kolory$okresy,
       breaks = c("Trening", "Walidacja", "Test końcowy (niewykorzystywany)")) +
     ggplot2::scale_x_date(date_breaks = "2 years", date_labels = "%Y",
                           limits = range(granice), expand = ggplot2::expansion(mult = 0.01)) +
@@ -109,31 +98,5 @@ rolling_schemat <- function(ustawienia, punkty, daty_uczenia, daty_testu) {
                                    panel.grid.minor = ggplot2::element_blank())
   if (luka) g <- g + ggplot2::annotate("text", x = granice[ustawienia$minimum_trening],
                                       y = 4, label = "...", size = 5)
-  g
-}
-
-rolling_wykres_horyzontu <- function(dane, wartosci, rodziny, etykieta,
-                                    metody = rolling_metody_raportu) {
-  dlugie <- dane |>
-    dplyr::filter(rodzina %in% rodziny, metoda %in% metody) |>
-    dplyr::mutate(metoda = factor(metoda, levels = metody), rodzina = factor(rodzina, levels = rodziny)) |>
-    tidyr::pivot_longer(dplyr::all_of(wartosci), names_to = "miara", values_to = "wartosc") |>
-    dplyr::mutate(miara = sub("zmiana_", "", miara))
-  g <- ggplot2::ggplot(dlugie, ggplot2::aes(horyzont, wartosc, colour = metoda,
-                                          linetype = metoda, group = metoda)) +
-    ggplot2::geom_line(linewidth = 0.65) + ggplot2::geom_point(size = 1.5) +
-    ggplot2::facet_grid(miara ~ rodzina, scales = "free_y") +
-    ggplot2::scale_x_continuous(breaks = sort(unique(dane$horyzont))) +
-    ggplot2::scale_colour_manual(values = rolling_kolory_metod()) +
-    ggplot2::scale_linetype_manual(values = c(BASE = "solid", BU = "dashed",
-      `TD-H` = "longdash", `TD-P` = "dotdash", `MO-H` = "dashed", `MO-P` = "longdash",
-      OLS = "twodash", `WLS-Var` = "dotted", `WLS-Struct` = "dotdash",
-      `MinT-Sample` = "longdash", `MinT-Shrink` = "solid")) +
-    ggplot2::labs(x = "Horyzont H (miesiące)", y = etykieta, colour = NULL, linetype = NULL) +
-    motyw_szeregow + ggplot2::theme(legend.position = "bottom", legend.text = ggplot2::element_text(size = 8)) +
-    ggplot2::guides(colour = ggplot2::guide_legend(nrow = 3),
-                    linetype = ggplot2::guide_legend(nrow = 3))
-  if (any(grepl("zmiana", wartosci))) g <- g +
-    ggplot2::geom_hline(yintercept = 0, colour = wyglad$kolory$granica, linewidth = 0.3)
   g
 }

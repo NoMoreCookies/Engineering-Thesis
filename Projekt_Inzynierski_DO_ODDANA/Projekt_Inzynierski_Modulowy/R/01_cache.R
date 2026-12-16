@@ -31,6 +31,16 @@ projekt_aktualny_podpis <- function(etap) {
   tryCatch(readRDS(stary)$podpis, error = function(e) NA_character_)
 }
 
+# Odtwarzamy definicje, ale nie wykonujemy obliczeń ani kodu zapisującego okna RO.
+projekt_wczytaj_funkcje <- function(plik, envir) {
+  for (wyrazenie in parse(plik, encoding = "UTF-8")) {
+    if (is.call(wyrazenie) && identical(wyrazenie[[1L]], as.name("<-")) &&
+        is.call(wyrazenie[[3L]]) && identical(wyrazenie[[3L]][[1L]], as.name("function"))) {
+      eval(wyrazenie, envir)
+    }
+  }
+}
+
 projekt_wczytaj_etap <- function(etap, envir = parent.frame()) {
   plik <- projekt_sciezka(etap)
   if (!file.exists(plik)) {
@@ -40,12 +50,19 @@ projekt_wczytaj_etap <- function(etap, envir = parent.frame()) {
   if (!identical(wynik$etap, etap) || !is.list(wynik$obiekty)) {
     stop("Niepoprawny RDS: ", plik)
   }
-  # W R Markdown `params` pochodzi z YAML i ma zablokowane przypisanie.
-  # Nie odtwarzamy go z RDS (również ze starszych plików cache).
-  # Obliczenia otrzymują `params` z R/parametry.R przed wczytaniem RDS.
-  obiekty <- wynik$obiekty
+  # RDS dostarcza dane, a funkcje pochodzą z bieżących plików projektu.
+  # Starsze RDS zawierają też funkcje ze zserializowanymi środowiskami; pomijamy je.
+  # `params` zawsze pochodzi z R/parametry.R, nie z cache ani YAML.
+  obiekty <- Filter(function(x) !is.function(x), wynik$obiekty)
   obiekty[["params"]] <- NULL
   list2env(obiekty, envir = envir)
+  root <- projekt_root()
+  projekt_wczytaj_funkcje(file.path(root, "R", "00_wspolne.R"), envir)
+  # Styl pochodzi ze źródeł, także przy korzystaniu ze starszych wyników RDS.
+  envir$wyglad <- envir$ustawienia_wygladu()
+  for (poprzedni in projekt_etapy[seq_len(match(etap, projekt_etapy))]) {
+    projekt_wczytaj_funkcje(file.path(root, "obliczenia", paste0(poprzedni, ".R")), envir)
+  }
   invisible(wynik$metadane)
 }
 
@@ -73,7 +90,6 @@ projekt_podpis <- function(etap) {
 }
 
 projekt_oblicz_etap <- function(etap, wymus = FALSE) {
-  root <- projekt_root()
   idx <- match(etap, projekt_etapy)
   if (is.na(idx)) stop("Nieznany etap: ", etap)
   # Najpierw sprawdź aktualność wszystkich poprzedników.
@@ -103,12 +119,12 @@ projekt_oblicz_pojedynczy <- function(etap, wymus = FALSE) {
   if (idx > 1L) projekt_wczytaj_etap(projekt_etapy[idx-1L],envir=e)
   e$.etap_podpis <- podpis
   sys.source(file.path(root,"obliczenia",paste0(etap,".R")), envir=e, keep.source=TRUE)
-  # Zachowujemy struktury S3/S4, tsibble, mable, macierze, funkcje pomocnicze.
+  # Zachowujemy klasy danych i modeli. Funkcje odtwarzamy ze źródeł podczas odczytu.
   nazwy <- setdiff(ls(e, all.names=TRUE), c(".etap_podpis", "params"))
-  obiekty <- mget(nazwy, envir=e, inherits=FALSE)
+  obiekty <- Filter(function(x) !is.function(x), mget(nazwy, envir=e, inherits=FALSE))
   wynik <- list(etap=etap, podpis=podpis, metadane=list(
     zapisano=Sys.time(), r=R.version.string, pakiety=.packages(),
-    etap=etap, zrodlo="RDS: pełny stan po obliczeniu etapu"
+    etap=etap, zrodlo="RDS: wyniki po obliczeniu etapu"
   ), obiekty=obiekty)
   dir.create(dirname(plik),recursive=TRUE,showWarnings=FALSE)
   tmp <- tempfile(tmpdir=dirname(plik),fileext=".rds")
