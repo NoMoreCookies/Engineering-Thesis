@@ -70,12 +70,11 @@ wykres_zmian_bledu_05 <- function(wariant) {
     motyw_szeregow + theme(axis.text.x = element_text(size = 8))
 }
 
-kontrola_05 <- uzg2_kontrola |> filter(rodzina %in% modele_04, metoda != "BASE", metoda %in% metody_05)
-bez_awarii_05 <- sum(kontrola_05$awaryjne) == 0L
 zmienione_zestawy_05 <- srednie_05 |>
   semi_join(distinct(zmodyfikowane_05, metoda, model), by = c("metoda", "model"))
 naj_wezly_05 <- srednie_05 |> filter(metoda != "BASE") |> slice_min(MASE_wezly)
 naj_poziomy_05 <- srednie_05 |> filter(metoda != "BASE") |> slice_min(MASE_poziomy)
+roznica_liderow_05 <- abs(naj_wezly_05$MASE_poziomy[1L] - naj_poziomy_05$MASE_poziomy[1L])
 nazwy_metod_05 <- c("WLS-Var" = "WLS", "MinT-Sample" = "MinT", "MinT-Shrink" = "MinT Shrink")
 nazwa_metody_05 <- function(metody) coalesce(unname(nazwy_metod_05[metody]), metody)
 nazwy_05 <- function(x) paste(paste(x$model, nazwa_metody_05(x$metoda), sep = " + "), collapse = " oraz ")
@@ -254,7 +253,72 @@ wykres_zmian_bledu_05("MinT-Shrink")
 
 ## Porównanie całej hierarchii
 
-Dla każdej metody porównujemy z bazą średni MASE obliczony na dwa sposoby. Pierwsza wartość daje równą wagę każdemu węzłowi. Druga daje po jednej trzeciej wagi ogółem, grupom i kategoriom. Obie średnie obejmują całą hierarchię. Węzły z niezmienioną prognozą wnoszą do zmiany średniej zero.
+### Średni błąd prognoz po uzgodnieniu
+
+MASE odnosi błąd walidacyjny każdego szeregu do jego średniego błędu SNaive z treningu. Pierwsza liczba w komórce daje każdemu węzłowi wagę 10%, a siedmiu kategoriom łącznie 70%. Druga daje po jednej trzeciej wagi ogółem, grupom i kategoriom. Obie średnie uwzględniają też prognozy identyczne z bazowymi.
+
+```{r dane-do-podsumowania-05, include=FALSE}
+snaive_baza_05 <- srednie_05 |> filter(model == "SNaive", metoda == "BASE")
+arima_mop_05 <- srednie_05 |> filter(model == "ARIMA", metoda == "MO-P")
+mase_para_05 <- function(x) {
+  paste(fmt05(x$MASE_wezly), fmt05(x$MASE_poziomy), sep = " / ")
+}
+ets_bu_05 <- srednie_05 |> filter(model == "ETS", metoda == "BU")
+ets_tdh_05 <- srednie_05 |> filter(model == "ETS", metoda == "TD-H")
+snaive_tdh_05 <- srednie_05 |> filter(model == "SNaive", metoda == "TD-H")
+zmiana_poziomu_05 <- function(rodzina, wariant, poziom_agregacji) {
+  d <- poziomy_05 |> filter(model == rodzina, metoda == wariant, poziom == poziom_agregacji)
+  paste("z", fmt05(d$MASE_baza), "do", fmt05(d$MASE))
+}
+n_snaive_bez_zmian_05 <- sum(metody_05 != "BASE") -
+  sum(zmienione_zestawy_05$model == "SNaive")
+```
+
+```{r tabela-srednich-mase-05}
+format_tabeli_05 <- if (knitr::is_latex_output()) "latex" else "html"
+pogrub_minimum_05 <- function(x, uzgodnione) {
+  wynik <- fmt05(x)
+  najlepsze <- uzgodnione & abs(x - min(x[uzgodnione])) < tolerancja_mase_05
+  if (any(najlepsze)) {
+    wynik[najlepsze] <- kableExtra::cell_spec(wynik[najlepsze], format = format_tabeli_05,
+                                           bold = TRUE)
+  }
+  wynik
+}
+
+ranking_mase_05 <- srednie_05 |>
+  arrange(match(metoda, metody_05), match(model, modele_04)) |>
+  group_by(model) |>
+  mutate(wynik = paste(pogrub_minimum_05(MASE_wezly, metoda != "BASE"),
+                       pogrub_minimum_05(MASE_poziomy, metoda != "BASE"), sep = " / ")) |>
+  ungroup() |>
+  transmute(Metoda = nazwa_metody_05(metoda), model, wynik) |>
+  tidyr::pivot_wider(names_from = model, values_from = wynik) |>
+  select(Metoda, all_of(modele_04))
+
+tabela_raportu(ranking_mase_05, "Średnie MASE prognoz (węzły / poziomy)",
+               format = format_tabeli_05, align = "lrrrr", row.names = FALSE,
+               escape = FALSE) |>
+  kableExtra::kable_styling(font_size = 9, full_width = FALSE, position = "center") |>
+  kableExtra::row_spec(0, bold = TRUE, color = paleta[1], background = wyglad$kolory$panel) |>
+  kableExtra::footnote(
+    general = "Opracowanie własne. Pogrubiono minima po uzgodnieniu dla danego modelu i sposobu ważenia.",
+    general_title = "Źródło: ", title_format = "italic", footnote_as_chunk = TRUE,
+    threeparttable = knitr::is_latex_output(), fixed_small_size = TRUE
+  )
+```
+
+**Najtrafniejsze prognozy spójne.** Po węzłach wygrywa `r nazwy_05(naj_wezly_05)` (`r fmt05(naj_wezly_05$MASE_wezly[1L])` wobec `r fmt05(naj_wezly_05$bazowa_wezly[1L])` przed uzgodnieniem), a po poziomach `r nazwy_05(naj_poziomy_05)` (`r fmt05(naj_poziomy_05$MASE_poziomy[1L])` wobec `r fmt05(naj_poziomy_05$bazowa_poziomy[1L])`). Średni MASE po poziomach różni te dwa warianty o `r liczba(roznica_liderow_05, 4)`.
+
+**Różnice między modelami.** SNaive z MASE `r fmt05(snaive_baza_05$MASE_wezly)` po węzłach i `r fmt05(snaive_baza_05$MASE_poziomy)` po poziomach wyprzedza wszystkie kombinacje oparte na ARIMA i Naive w obu zestawieniach. Wynik ten odtwarza `r n_snaive_bez_zmian_05` metod, ponieważ prognoza bazowa SNaive już zachowuje sumy hierarchii. Stąd pogrubione remisy w pierwszej tabeli i odpowiadające im puste komórki w tabeli zmian.
+
+**Metoda może odwrócić kolejność modeli.** Przed uzgodnieniem ETS ma niższe oba średnie błędy niż SNaive. Po TD-H kolejność się odwraca. ETS osiąga `r mase_para_05(ets_tdh_05)`, a SNaive `r mase_para_05(snaive_tdh_05)` (węzły / poziomy). W tabeli zmian widać, że TD-H podnosi błąd obu modeli, przy czym wzrost dla ETS jest większy w obu ocenach.
+
+\clearpage
+
+### Zmiana błędu względem prognoz bazowych
+
+W tabeli odejmujemy średni MASE bazowy od średniego MASE po uzgodnieniu, osobno dla obu sposobów ważenia. Wartość ujemna oznacza spadek błędu.
 
 ```{r tabela-zmian-srednich-05}
 srednie_do_tabeli_05 <- zmienione_zestawy_05 |>
@@ -262,14 +326,19 @@ srednie_do_tabeli_05 <- zmienione_zestawy_05 |>
   transmute(Etykieta = nazwa_metody_05(metoda), model,
             wynik = paste(fmt05(zmiana_wezly), fmt05(zmiana_poziomy), sep = " / "),
             poprawa = zmiana_wezly < -tolerancja_mase_05 & zmiana_poziomy < -tolerancja_mase_05)
+n_poprawa_05 <- sum(srednie_do_tabeli_05$poprawa)
+n_pogorszenie_05 <- sum(zmienione_zestawy_05$zmiana_wezly > tolerancja_mase_05 &
+                        zmienione_zestawy_05$zmiana_poziomy > tolerancja_mase_05)
+n_mieszane_05 <- nrow(zmienione_zestawy_05) - n_poprawa_05 - n_pogorszenie_05
+n_bez_zmian_05 <- sum(srednie_05$metoda != "BASE") - nrow(zmienione_zestawy_05)
 tabela_zmian_05(srednie_do_tabeli_05,
   "Zmiana średniego MASE względem bazy (węzły / poziomy)",
-  paste("Opracowanie własne. Spadek błędu ma znak ujemny. Pogrubiono poprawę według obu średnich.",
-        "Puste komórki oznaczają brak zmiany prognozy w całej hierarchii."), "Metoda")
+  paste("Opracowanie własne. Pogrubienie oznacza spadek obu średnich,",
+        "pusta komórka brak zmiany prognoz."), "Metoda")
 ```
 
-**Poprawa względem bazy.** Przy obu sposobach ważenia MASE spada dla Naive po TD-H oraz dla ARIMA po TD-P i MO-P. Dla ETS warianty WLS, MinT i MinT Shrink obniżają średnią po węzłach, a przy równych wagach poziomów podnoszą ją względem bazy.
+**Bilans uzgadniania.** W `r n_bez_zmian_05` z `r sum(srednie_05$metoda != "BASE")` kombinacji prognozy pozostały identyczne z bazowymi. Wśród `r nrow(zmienione_zestawy_05)` zmienionych kombinacji obie średnie spadły w `r n_poprawa_05` przypadkach (Naive + TD-H oraz ARIMA + TD-P i MO-P), a wzrosły w `r n_pogorszenie_05`. W pozostałych `r n_mieszane_05` przypadkach ocena zależała od wag.
 
-**Najtrafniejsze prognozy spójne.** Przy równych wagach węzłów najniższy MASE wśród prognoz uzgodnionych osiąga `r nazwy_05(naj_wezly_05)` (`r fmt05(min(naj_wezly_05$MASE_wezly))`), a przy równych wagach poziomów `r nazwy_05(naj_poziomy_05)` (`r fmt05(min(naj_poziomy_05$MASE_poziomy))`). Bazowy ETS osiąga odpowiednio 1,490 i 1,154. Wybór najlepszego wariantu uzgodnionego zależy zatem od wagi przypisanej poszczególnym poziomom.
+**Poprawa względem bazy a miejsce w rankingu.** ETS + BU pogarsza obie średnie względem bazy, a ARIMA + MO-P obniża obie. Końcowy MASE jest jednak niższy dla ETS + BU (`r mase_para_05(ets_bu_05)`) niż dla ARIMA + MO-P (`r mase_para_05(arima_mop_05)`). Już przed uzgodnieniem ETS miał niższy błąd w obu ocenach, a zmiany po uzgodnieniu jedynie zmniejszyły tę różnicę.
 
-**Spójność.** We wszystkich `r nrow(kontrola_05)` porównaniach miesięcznych uzgodnione prognozy zachowały sumy hierarchii. `r if (bez_awarii_05) "Warianty P korzystały z udziałów prognozowanych we wszystkich rozdziałach." else paste("Warianty P w",sum(kontrola_05$awaryjne),"rozdziałach wykorzystały udziały historyczne, ponieważ suma prognoz składników była bliska zeru.")`
+**Wpływ wag na ocenę liderów.** Po węzłach ETS + MinT ma najniższy błąd po uzgodnieniu i poprawia wynik bazowego ETS. Po poziomach wygrywa ETS + WLS, choć jego błąd jest nieco większy niż przed uzgodnieniem. Dla ETS wszystkie trzy warianty (WLS, MinT i MinT Shrink) obniżają średnią po węzłach i podnoszą ją po poziomach. W ETS + MinT średni MASE kategorii spada `r zmiana_poziomu_05("ETS", "MinT-Sample", "Kategorie")`, a w grupach rośnie `r zmiana_poziomu_05("ETS", "MinT-Sample", "Grupy")`. Przy równych wagach poziomów wzrost błędu grup przeważa nad poprawą kategorii i ogółem.
