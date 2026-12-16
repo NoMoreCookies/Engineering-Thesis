@@ -225,11 +225,6 @@ if (knitr::is_latex_output()) {
 }
 ```
 
-```{r bc-poprawa-mase, fig.height=3.0, fig.cap="Poprawa MASE po BC. Słupki na prawo od zera oznaczają spadek błędu, na lewo jego wzrost."}
-bc_wykres_poprawy()
-```
-
-
 Wpływ transformacji Boxa--Coxa na dokładność prognoz zależy od szeregu
 i rodziny modelu. Największy względny spadek MASE odnotowano dla ARIMA
 w grupie 1 (51,75\%). Dla ubezpieczeń i emerytur transformacja przyniosła
