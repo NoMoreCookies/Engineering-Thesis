@@ -59,9 +59,7 @@ ro_ranking <- function(dane, rodz = NULL) {
 
 # Walidacja krocząca (Rolling-Origin)
 
-Walidację kroczącą zastosowano w celu oceny dokładności modeli prognostycznych i metod uzgadniania dla różnych momentów rozpoczęcia prognozy. Procedurę przeprowadzono w obrębie pierwotnego zbioru treningowego, wykorzystując rozszerzające się okno treningowe. Jego początkową długość ustalono na 72 miesiące, co odpowiada sześciu pełnym cyklom rocznym. Długość tę przyjęto na potrzeby eksperymentu, bez poszukiwania wartości optymalnej. W każdej kolejnej iteracji okno rozszerzano o trzy miesiące. Łącznie przeprowadzono 15 iteracji, w których ponownie dopasowywano modele i wyznaczano prognozy na 12 miesięcy. Ich dokładność oceniano dla horyzontów 3, 6 i 12 miesięcy.
-
-W wariancie MIX dla każdego szeregu niezależnie wybierano najlepszą spośród czterech rodzin modeli: Naive, Seasonal Naive, ETS oraz ARIMA. Kryterium wyboru stanowiła wartość RMSE uzyskana dla ostatnich 12 miesięcy aktualnego zbioru treningowego. Miarę tę zastosowano ze względu na silniejsze penalizowanie dużych błędów prognoz. Ponieważ wybór modelu odbywał się niezależnie dla każdego szeregu, zależność RMSE od skali danych nie stanowiła ograniczenia.
+Walidację kroczącą zastosowano w celu oceny dokładności modeli prognostycznych i metod uzgadniania dla różnych momentów rozpoczęcia prognozy. Procedurę przeprowadzono w obrębie pierwotnego zbioru treningowego, wykorzystując rozszerzające się okno treningowe o stałej dacie początkowej. Jego początkową długość ustalono na `r min(rolling_punkty)` miesiące, co odpowiada sześciu pełnym cyklom rocznym. Długość tę przyjęto na potrzeby eksperymentu, bez poszukiwania wartości optymalnej. W każdej kolejnej iteracji okno rozszerzano o `r rolling_ustawienia$krok_poczatku` miesiące, do `r max(rolling_punkty)` miesięcy w ostatniej iteracji. Łącznie przeprowadzono `r length(rolling_punkty)` iteracji, w których ponownie dopasowywano modele i wyznaczano prognozy na 12 miesięcy. Ich dokładność oceniano dla horyzontów 3, 6 i 12 miesięcy.
 
 ```{r rolling-schemat, results='asis'}
 renderuj_rysunki_pracy(
@@ -72,6 +70,22 @@ renderuj_rysunki_pracy(
 ```
 
 Okresy walidacyjne przesuwają się razem z końcem treningu i częściowo się pokrywają. Ostatnia prognoza kończy się w `r miesiac(max(rolling_prognozy$data))`, przed końcowym zbiorem testowym (`r miesiac(min(daty_walidacji))`–`r miesiac(max(daty_walidacji))`), nazywanym we wcześniejszych rozdziałach zbiorem walidacyjnym.
+
+\newpage
+
+## Wariant MIX: lokalny wybór modelu
+
+Wariant MIX pozwala stosować różne rodziny modeli w poszczególnych węzłach hierarchii. Dla każdego szeregu i każdej iteracji niezależnie wybieramy jedną z czterech rodzin: Naive, Seasonal Naive, ETS lub ARIMA. Prognoza MIX dla danego szeregu pochodzi z wybranej rodziny; nie obliczamy średniej prognoz kandydatów. Procedura obejmuje następujące etapy.
+
+1. **Podział lokalnego treningu.** Ostatnie 12 miesięcy aktualnego treningu odkładamy na walidację wewnętrzną MIX. Pozostałe, wcześniejsze obserwacje służą do przygotowania modeli kandydujących. Okno walidacji wewnętrznej przesuwa się wraz z rozszerzaniem treningu.
+
+2. **Przygotowanie kandydatów.** Dla ETS i ARIMA najpierw wybieramy skalę: pierwotną lub po transformacji Boxa–Coxa. Wybór ten opiera się na MASE z dodatkowego, wcześniejszego okna 12-miesięcznego wewnątrz próby uczącej kandydatów. BC wybieramy tylko przy ścisłej poprawie MASE. Następnie dopasowujemy kandydatów na całej tej próbie i prognozujemy 12 miesięcy odłożonych dla MIX. Obserwacje z walidacji MIX nie uczestniczą w przygotowaniu tych prognoz.
+
+3. **Wybór rodziny.** Dla każdego szeregu porównujemy RMSE czterech kandydatów z walidacji wewnętrznej. Obliczenia dotyczą prognoz w pierwotnej jednostce, mld USD. Wybieramy rodzinę o najniższym RMSE. Przy dokładnym remisie obowiązuje kolejność: Naive, Seasonal Naive, ETS, ARIMA. RMSE silniej uwzględnia duże błędy; jego zależność od skali nie utrudnia wyboru, ponieważ porównujemy modele dla tego samego szeregu.
+
+4. **Prognoza właściwa.** Dla wybranej rodziny wykorzystujemy dopasowanie na całym lokalnym treningu, włączając okres wcześniejszej walidacji MIX. Dla ETS i ARIMA ponownie wybieramy skalę na podstawie tego treningu, więc wariant transformacji może się zmienić. Wybrana rodzina pozostaje stała przez cały 12-miesięczny horyzont prognozy właściwej. W następnej iteracji wybór wykonujemy od początku.
+
+5. **Uzgadnianie i ocena.** Z prognoz wybranych osobno dla dziesięciu węzłów budujemy zestaw MIX. Może on być niespójny, dlatego porównujemy BASE i wszystkie badane uzgodnienia. Reszty wykorzystywane do wyznaczania macierzy wag pochodzą z tych samych wybranych wariantów co prognozy. Wagi i udziały historyczne wyznaczamy z lokalnego treningu. Ocenę przeprowadzamy na kolejnych obserwacjach dla pierwszych 3, 6 i 12 miesięcy tej samej prognozy.
 
 \newpage
 
@@ -149,27 +163,27 @@ Transformacja nie zawsze prowadziła jednak do poprawy dokładności prognoz. Sz
 
 ## Skuteczność metod uzgadniania prognoz
 
-Porównanie obejmuje BASE, BU, OLS, WLS-Var, WLS-Struct i MinT-Shrink. Zmianę obliczamy jako $100\%\cdot(E_{\mathrm{metoda}}/E_{\mathrm{BASE}}-1)$ dla tej samej rodziny i horyzontu. **Wartość ujemna oznacza poprawę**, dodatnia pogorszenie.
+Porównanie obejmuje BASE oraz BU, TD-H, TD-P, MO-H, MO-P, OLS, WLS-Var, WLS-Struct, MinT-Sample i MinT-Shrink. TD i MO działają tak samo jak w rozdziale uzgadniania: warianty H wykorzystują udziały historyczne, a warianty P udziały prognozowane. W każdej iteracji udziały historyczne i macierze wag wyznaczamy wyłącznie z lokalnego treningu. MinT-Sample odpowiada metodzie nazwanej wcześniej MinT, a WLS-Var metodzie WLS. Zmianę obliczamy jako $100\%\cdot(E_{\mathrm{metoda}}/E_{\mathrm{BASE}}-1)$ dla tej samej rodziny i tego samego horyzontu. **Wartość ujemna oznacza poprawę**, a dodatnia pogorszenie.
 
 ```{r rolling-uzgadnianie-ets, results='asis'}
 rolling_tabela_uzgodnien(ro_12, "ETS")
 ```
 
-W przypadku modelu ETS zastosowanie metod BU, WLS-Var oraz MinT-Shrink prowadzi do niewielkiej poprawy dokładności prognoz. Najniższą wartość MASE uzyskano dla metody BU, natomiast najniższą wartość RMSSE dla MinT-Shrink. Zastosowanie metod OLS oraz WLS-Struct prowadzi do wyraźnego pogorszenia wyników względem prognoz bazowych.
+W przypadku modelu ETS zastosowanie metod BU, TD-P, WLS-Var oraz MinT-Shrink prowadzi do niewielkiej poprawy obu miar dokładności prognoz. Najniższą wartość MASE uzyskano dla metody BU, natomiast najniższą wartość RMSSE dla MinT-Shrink. Zmiana MASE po TD-P wynosi `r ro_wartosc("ETS", "TD-P", "zmiana_MASE")`\%. Pozostałe metody pogarszają obie miary; szczególnie duże wzrosty błędów występują dla TD-H i MO-H.
 
 ```{r rolling-uzgadnianie-arima, results='asis'}
 rolling_tabela_uzgodnien(ro_12, "ARIMA")
 ```
 
-W przypadku modelu ARIMA poprawę dokładności prognoz uzyskano jedynie dla metod WLS-Var oraz MinT-Shrink. Zastosowanie metody BU prowadzi do niewielkiego wzrostu błędów, natomiast OLS i WLS-Struct wyraźnie pogarszają dokładność prognoz. Pogorszenie to jest znacznie większe niż w przypadku modelu ETS.
+W przypadku modelu ARIMA spadek MASE uzyskano jedynie dla metod WLS-Var oraz MinT-Shrink; obie obniżają też RMSSE. MinT-Sample nieznacznie obniża RMSSE, lecz podnosi MASE. Żaden z wariantów TD i MO nie poprawia obu miar względem BASE. MASE po MO-P rośnie o `r ro_wartosc("ARIMA", "MO-P", "zmiana_MASE")`\%, a po TD-P o `r ro_wartosc("ARIMA", "TD-P", "zmiana_MASE")`\%. TD-H, MO-H, OLS i WLS-Struct prowadzą do wyraźnego pogorszenia dokładności prognoz.
 
 ```{r rolling-uzgadnianie-mix, results='asis'}
 rolling_tabela_uzgodnien(ro_12, "MIX")
 ```
 
-W przypadku wariantu MIX zastosowanie metod BU, WLS-Var oraz MinT-Shrink prowadzi do niewielkiej poprawy dokładności prognoz. Najniższą wartość MASE uzyskano dla metody MinT-Shrink, natomiast najniższą wartość RMSSE dla metody BU. Podobnie jak w przypadku ETS i ARIMA, zastosowanie metod OLS oraz WLS-Struct prowadzi do wyraźnego pogorszenia wyników względem prognoz bazowych.
+W przypadku wariantu MIX zastosowanie metod BU, WLS-Var oraz MinT-Shrink prowadzi do niewielkiej poprawy obu miar dokładności prognoz. Najniższą wartość MASE uzyskano dla metody MinT-Shrink, natomiast najniższą wartość RMSSE dla metody BU. TD-P nieznacznie obniża RMSSE, ale podnosi MASE. TD-H, MO-H, MO-P i MinT-Sample pogarszają obie miary, podobnie jak OLS oraz WLS-Struct.
 
-Znaczenie modelu bazowego jest wyraźne. BU poprawia MASE ETS, lecz nie ARIMA; WLS-Var i MinT-Shrink poprawiają oba błędy we wszystkich trzech rodzinach ETS, ARIMA i MIX. Duża strata OLS może wynikać z przenoszenia korekt na szeregi o małej skali.
+Znaczenie modelu bazowego jest wyraźne. BU poprawia MASE ETS, lecz nie ARIMA; WLS-Var i MinT-Shrink poprawiają oba błędy we wszystkich trzech rodzinach: ETS, ARIMA i MIX. Duża strata OLS może wynikać z przenoszenia korekt na szeregi o małej skali.
 
 \newpage
 
@@ -200,28 +214,50 @@ Na uwagę zasługuje również zaproponowany w pracy wariant MIX, który pod wzg
 
 ## Skuteczność uzgadniania na poszczególnych poziomach hierarchii
 
-Średnia po dziesięciu węzłach nadaje kategoriom bazowym łącznie siedem dziesiątych wagi, grupom dwie dziesiąte, a dochodom ogółem jedną dziesiątą. Poniżej każdy poziom rozpatrujemy osobno dla $H=12$. W obrębie poziomu węzły mają równe wagi.
+Średnia po dziesięciu węzłach nadaje kategoriom bazowym łącznie siedem dziesiątych wagi, grupom dwie dziesiąte, a dochodom ogółem jedną dziesiątą. Poniżej każdy poziom rozpatrujemy osobno dla $H=12$. W obrębie poziomu węzły mają równe wagi. Mapy przedstawiają procentową zmianę średniego błędu względem BASE dla tego samego modelu i poziomu hierarchii. Zielony oznacza poprawę, czerwony pogorszenie, a biały brak zmiany. BASE stanowi punkt odniesienia i nie ma osobnego wiersza.
 
 ```{r rolling-poziomy-wykres, results='asis'}
-ro_poz_dlugie <- ro_poziomy |> dplyr::filter(rodzina %in% ro_rodziny) |>
+ro_poz_dlugie <- ro_poziomy |>
+  dplyr::filter(rodzina %in% ro_rodziny, metoda != "BASE") |>
   dplyr::mutate(poziom = factor(poziom, levels = c("Ogółem", "Grupy", "Kategorie")),
-                metoda = factor(metoda, levels = rolling_metody_raportu)) |>
-  tidyr::pivot_longer(c(MASE, RMSSE), names_to = "miara", values_to = "blad")
-g <- ggplot2::ggplot(ro_poz_dlugie, ggplot2::aes(metoda, blad, colour = rodzina, group = rodzina)) +
-  ggplot2::geom_line(linewidth = 0.6) + ggplot2::geom_point(size = 1.5) +
-  ggplot2::facet_grid(miara ~ poziom, scales = "free_y") +
-  ggplot2::scale_colour_manual(values = ro_kolory) +
-  ggplot2::labs(x = NULL, y = "Średni błąd poziomu", colour = NULL) + motyw_szeregow +
-  ggplot2::theme(legend.position = "bottom", axis.text.x = ggplot2::element_text(angle = 55, hjust = 1, size = 8))
-renderuj_rysunki_pracy(list(g), "Dokładność uzgadniania na trzech poziomach hierarchii, H = 12",
-  szerokosc = 7, wysokosc = 4.6)
+                rodzina = factor(rodzina, levels = c("ARIMA", "ETS", "MIX")),
+                metoda = factor(metoda, levels = rev(setdiff(rolling_metody_raportu, "BASE")))) |>
+  tidyr::pivot_longer(c(zmiana_MASE, zmiana_RMSSE), names_to = "miara", values_to = "zmiana") |>
+  dplyr::mutate(miara = sub("zmiana_", "", miara),
+    opis = paste0(ro_fmt(ifelse(abs(zmiana) < 0.05, 0, zmiana), 1), "%"))
+# Wspólna, symetryczna skala barw dla obu miar i wszystkich modeli.
+ro_limit_mapy <- ceiling(max(abs(ro_poz_dlugie$zmiana)) / 10) * 10
+ro_mapa_poziomow <- function(wybrana_miara) {
+  dane <- ro_poz_dlugie |> dplyr::filter(miara == wybrana_miara)
+  ggplot2::ggplot(dane, ggplot2::aes(poziom, metoda, fill = zmiana)) +
+    ggplot2::geom_tile(colour = "#DEE6EE", linewidth = 0.35) +
+    ggplot2::geom_text(ggplot2::aes(label = opis,
+      colour = abs(zmiana) > 0.6 * ro_limit_mapy), size = 2.8) +
+    ggplot2::facet_grid(. ~ rodzina) +
+    ggplot2::scale_fill_gradient2(low = "#21866B", mid = "white", high = "#C55241",
+      midpoint = 0, limits = c(-ro_limit_mapy, ro_limit_mapy),
+      name = paste0("Zmiana ", wybrana_miara, " (%)"),
+      labels = scales::label_number(decimal.mark = ",", suffix = "%")) +
+    ggplot2::scale_colour_manual(values = c(`FALSE` = wyglad$kolory$tekst, `TRUE` = "white"),
+      guide = "none") +
+    ggplot2::scale_x_discrete(expand = ggplot2::expansion(add = 0)) +
+    ggplot2::scale_y_discrete(expand = ggplot2::expansion(add = 0)) +
+    ggplot2::labs(x = NULL, y = NULL) + motyw_szeregow +
+    ggplot2::guides(fill = ggplot2::guide_colourbar(
+      barwidth = grid::unit(8, "cm"), barheight = grid::unit(0.3, "cm"),
+      title.position = "top", title.hjust = 0.5)) +
+    ggplot2::theme(legend.position = "bottom", panel.grid = ggplot2::element_blank(),
+      axis.ticks = ggplot2::element_blank(), axis.text.x = ggplot2::element_text(size = 9),
+      axis.text.y = ggplot2::element_text(size = 9))
+}
+renderuj_rysunki_pracy(list(ro_mapa_poziomow("MASE")),
+  "Zmiana MASE po uzgodnieniu na trzech poziomach hierarchii, H = 12",
+  zrodlo = "Opracowanie własne. Zmiany względem BASE tego samego modelu i poziomu; wartości ujemne oznaczają poprawę. Wspólna skala barw dla obu map.",
+  szerokosc = 7, wysokosc = 3.8)
 ```
 
-Podobnie jak we wcześniejszych analizach, wariant MIX pod względem dokładności prognoz stanowi na ogół rozwiązanie pośrednie pomiędzy ETS a ARIMA. Największe różnice w skuteczności metod uzgadniania widoczne są na poziomie kategorii bazowych, szczególnie w przypadku modelu ARIMA.
+Największe wzrosty MASE dotyczą kategorii bazowych po zastosowaniu TD-H, MO-H i OLS. W ARIMA metoda OLS podnosi średni MASE kategorii o `r ro_fmt(ro_poziomy$zmiana_MASE[ro_poziomy$rodzina == "ARIMA" & ro_poziomy$metoda == "OLS" & ro_poziomy$poziom == "Kategorie"], 1)`\%. WLS-Var i MinT-Shrink obniżają MASE na wszystkich trzech poziomach ARIMA. W ETS i MIX ich korzyści dotyczą grup, podczas gdy na pozostałych poziomach błąd rośnie.
 
-Zastosowanie metod WLS-Var oraz MinT-Shrink pozwala na uzyskanie bardziej wyrównanych wartości błędów na poszczególnych poziomach hierarchii. Metody OLS oraz WLS-Struct prowadzą natomiast do wyraźnego pogorszenia dokładności prognoz, przede wszystkim na najniższym poziomie hierarchii.
-
-Uzyskane wyniki wskazują, że uwzględnienie informacji o błędach prognoz bazowych może ograniczać pogorszenie dokładności wynikające z uzgadniania prognoz.
 
 \newpage
 
@@ -240,12 +276,13 @@ ro_por <- dplyr::bind_rows(
     `Zmiana MASE (%)` = zmiana_MASE, `Zmiana RMSSE (%)` = zmiana_RMSSE)
 tabela_praca(ro_por, "Najlepsze uzgodnienie według MASE w dwóch eksperymentach, H = 12",
   miejsca_dz = c(0, 0, 0, 2, 2), rozmiar_czcionki = 9,
-  zrodlo = "Opracowanie własne. Wybór spośród BU, OLS, WLS-Var, WLS-Struct i MinT-Shrink.")
+  zrodlo = paste("Opracowanie własne. Wybór spośród wszystkich dziesięciu metod uzgadniania:",
+    paste0(paste(setdiff(rolling_metody_raportu, "BASE"), collapse = ", "), ".")))
 ```
 
-Porównanie wyników obu eksperymentów wskazuje, że wybór najlepszej metody uzgadniania oraz wielkość uzyskanej poprawy zależą od okresu oceny. W przypadku ARIMA w obu eksperymentach najlepsze wyniki według MASE uzyskano dla WLS-Var, jednak w teście końcowym metoda ta nie poprawiła dokładności prognoz względem BASE.
+Porównanie wyników obu eksperymentów wskazuje, że wybór najlepszej metody uzgadniania oraz wielkość uzyskanej poprawy zależą od okresu oceny. Dla ARIMA w Rolling-Origin najlepszy MASE uzyskano dla WLS-Var, a w teście końcowym dla MO-P, ze zmianą MASE względem BASE wynoszącą `r ro_wartosc("ARIMA", "MO-P", "zmiana_MASE", dane = ro_test)`\%. Także TD-P poprawia ARIMA w teście końcowym, choć oba warianty pogarszają MASE w walidacji kroczącej.
 
-Dla ETS oraz MIX uzgadnianie prognoz przyniosło korzyści w obu eksperymentach, mimo że najlepsze wyniki osiągały różne metody. Na szczególną uwagę zasługuje WLS-Var, która najczęściej okazywała się najlepszą spośród porównywanych metod uzgadniania.
+Dla ETS najniższy MASE uzgodnionych prognoz daje BU w Rolling-Origin, a MinT-Sample w teście końcowym. Jest to zgodne z wcześniejszym rozdziałem uzgadniania, w którym zwykły MinT uzyskał najniższą średnią MASE po węzłach dla ETS. Dla MIX zwycięża odpowiednio MinT-Shrink oraz WLS-Var. Najlepsze uzgodnienie w każdej z tych rodzin poprawia MASE względem BASE w obu eksperymentach.
 
 Uzyskane wyniki wskazują, że skuteczność metod uzgadniania zależy zarówno od zastosowanego modelu bazowego, jak i analizowanego okresu prognozowania. Nie można zatem wskazać jednej metody, która w każdych warunkach zapewnia największą dokładność prognoz.
 
@@ -255,8 +292,8 @@ Uzyskane wyniki wskazują, że skuteczność metod uzgadniania zależy zarówno 
 
 **Model bazowy (pytanie 1).** ETS z lokalnym wyborem skali daje najniższe średnie MASE i RMSSE BASE dla wszystkich badanych horyzontów. MIX nie uzyskuje przewagi nad ETS. Wybór rodziny ma większy wpływ na dokładność niż niewielkie zyski najlepiej działających uzgodnień. Korzyści z BC na wewnętrznym roku zależą od szeregu; zapis nie pozwala oddzielić ich wpływu na zewnętrzne prognozy.
 
-**Metoda uzgadniania i poziom hierarchii (pytanie 2).** WLS-Var i MinT-Shrink dają niewielkie średnie korzyści dla ETS, ARIMA i MIX, ale nie na każdym poziomie i nie w każdym oknie. Dla $H=12$ najdokładniejszą konfiguracją w porównywanym zestawie według MASE jest `r (ro_12 |> dplyr::slice_min(MASE, n = 1))$rodzina` / `r (ro_12 |> dplyr::slice_min(MASE, n = 1))$metoda`, z MASE `r ro_fmt(min(ro_12$MASE))`. OLS i WLS-Struct mogą wyraźnie pogorszyć dokładność, zwłaszcza w kategoriach bazowych. Spójność została sprawdzona obliczeniowo, lecz nie jest równoznaczna z mniejszym błędem. Nie przeprowadzono testów statystycznych różnic między metodami.
+**Metoda uzgadniania i poziom hierarchii (pytanie 2).** WLS-Var i MinT-Shrink dają niewielkie średnie korzyści dla ETS, ARIMA i MIX, ale nie na każdym poziomie i nie w każdym oknie. Dla $H=12$ najdokładniejszą konfiguracją w porównywanym zestawie według MASE jest `r (ro_12 |> dplyr::slice_min(MASE, n = 1))$rodzina` / `r (ro_12 |> dplyr::slice_min(MASE, n = 1))$metoda` z MASE `r ro_fmt(min(ro_12$MASE))`. OLS i WLS-Struct mogą wyraźnie pogorszyć dokładność, zwłaszcza w kategoriach bazowych. Spójność została sprawdzona obliczeniowo, lecz nie jest równoznaczna z mniejszym błędem. Nie przeprowadzono testów statystycznych różnic między metodami.
 
-**Horyzont (pytanie 3).** Nie ma jednego kierunku zmian dla wszystkich modeli ani obu miar. Lider uzgadniania ETS według MASE zmienia się z WLS-Var przy $H=3,6$ na BU przy $H=12$, natomiast dla ARIMA i MIX pozostaje stały w tym eksperymencie. Wnioski dotyczą średniej z pierwszych $H$ miesięcy, a nie wyłącznie kroku $H$.
+**Horyzont (pytanie 3).** Nie ma jednego kierunku zmian dla wszystkich modeli ani obu miar. Lider uzgadniania ETS według MASE zmienia się z TD-P przy $H=3$, przez WLS-Var przy $H=6$, na BU przy $H=12$, natomiast dla ARIMA i MIX pozostaje stały w tym eksperymencie. Wnioski dotyczą średniej z pierwszych $H$ miesięcy, a nie wyłącznie kroku $H$.
 
 **Uogólnienie (pytanie 4).** Procedura obejmuje tylko `r length(rolling_punkty)` iteracji jednego zbioru dochodów USA. Okna 12-miesięczne przesuwane co 3 miesiące nakładają się, a rozszerzające się treningi zawierają większość tych samych obserwacji. Błędy między iteracjami są więc zależne, a 15 iteracji nie stanowi 15 niezależnych eksperymentów. Ranking i liczba wygranych okien mają charakter opisowy; nie zastępują testu na nowych danych. Rozbieżności z końcowym podziałem pokazują wrażliwość wyników na okres oceny. Nie ma podstaw do uniwersalnej rekomendacji metody dla innych hierarchii. W projekcie uzasadnione jest dalsze porównywanie WLS-Var i MinT-Shrink z BASE oraz sprawdzanie kompromisu między dokładnością poziomów.

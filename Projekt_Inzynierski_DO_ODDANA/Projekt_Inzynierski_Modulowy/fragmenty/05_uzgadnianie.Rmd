@@ -29,7 +29,7 @@ wyniki_metody_05 <- function(wariant) {
               wynik = paste(fmt05(MASE_baza), "→", fmt05(MASE)),
               poprawa = ocena == "Poprawa")
   tabela_zmian_05(d,
-    paste(nazwa_metody_05(wariant), "- MASE przed i po uzgodnieniu"),
+    paste(nazwa_metody_05(wariant), "- MASE przed uzgodnieniem i po nim"),
     "Opracowanie własne.", "Szereg")
 }
 

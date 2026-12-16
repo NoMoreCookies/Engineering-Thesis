@@ -47,7 +47,7 @@ tabela_praca(mase_04, "MASE prognoz bazowych w końcowym okresie walidacji",
 ## Wnioski
 
 - **Dochody ogółem.** Najniższy MASE osiąga `r ogolem_04$model` (`r fmt04(ogolem_04$MASE)`). Ten wynik dotyczy samej prognozy łącznych wpływów.
-- **Dokładność w całej hierarchii.** Przy równych wagach węzłów najniższy MASE ma `r paste(naj_wezly_04$model, collapse = " / ")` (`r fmt04(min(naj_wezly_04$MASE_wezly))`), a przy równych wagach poziomów `r paste(naj_poziomy_04$model, collapse = " / ")` (`r fmt04(min(naj_poziomy_04$MASE_poziomy))`). Najczęściej wygrywa `r paste(naj_wezlow_04$model, collapse = " / ")`, z najniższym MASE w `r max(naj_wezlow_04$liczba)` z 10 węzłów. Liczba wygranych i średni MASE opisują różne cechy modelu. Średnia uwzględnia też wielkość przewagi lub straty.
+- **Dokładność w całej hierarchii.** Przy równych wagach węzłów najniższy MASE ma `r paste(naj_wezly_04$model, collapse = " / ")` (`r fmt04(min(naj_wezly_04$MASE_wezly))`), a przy równych wagach poziomów `r paste(naj_poziomy_04$model, collapse = " / ")` (`r fmt04(min(naj_poziomy_04$MASE_poziomy))`). Najczęściej wygrywa `r paste(naj_wezlow_04$model, collapse = " / ")`, osiągając najniższy MASE w `r max(naj_wezlow_04$liczba)` z 10 węzłów. Liczba wygranych i średni MASE opisują różne cechy modelu. Średnia uwzględnia też wielkość przewagi lub straty.
 - **Najtrudniejszy szereg.** Nawet najlepszy wynik dla szeregu „`r naj_trudniejszy_04$wezel`” wynosi `r fmt04(naj_trudniejszy_04$MASE)`. Każda kategoria, w tym cła, odpowiada za 10% średniej po węzłach i około 4,8% średniej po poziomach.
 
 ```{r wykres-bazowy-04, fig.cap="Prognozy bazowe na końcowym zbiorze walidacyjnym. Punkty oznaczają rzeczywiste wpływy.", fig.height=3.0}

@@ -44,7 +44,7 @@ Realizacja celu głównego obejmuje następujące cele szczegółowe:
 
 ### Pytania badawcze
 
-Przyjętym celom odpowiada pięć podstawowych pytań badawczych:
+Przyjętym celom odpowiadają następujące pytania badawcze:
 
 - **Pytanie 1.** Jak wybór modelu bazowego wpływa na ostateczną dokładność
   prognoz hierarchicznych szeregów czasowych?
@@ -63,7 +63,7 @@ Analiza dotyczy miesięcznych dochodów federalnych Stanów Zjednoczonych
 od marca 2015 r. do października 2026 r. Dane pochodzą z tabeli 9 raportu
 *Monthly Treasury Statement* Departamentu Skarbu USA. 
 Przyjęta hierarchia obejmuje siedem kategorii bazowych, dwie grupy pośrednie i dochody
-ogółem, tworząc łącznie dziesięć szeregów czasowych
+ogółem, tworząc łącznie dziesięć szeregów czasowych.
 
 Porównanie obejmuje metody Bottom-Up, Top-Down i Middle-Out oraz
 uzgadnianie z wykorzystaniem OLS, WLS i MinT. Dokładność prognoz

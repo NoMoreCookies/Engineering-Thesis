@@ -1,5 +1,6 @@
 # Wyłącznie prezentacja i agregacja zapisanych błędów; bez estymacji modeli.
-rolling_metody_raportu <- c("BASE", "BU", "OLS", "WLS-Var", "WLS-Struct", "MinT-Shrink")
+rolling_metody_raportu <- c("BASE", "BU", "TD-H", "TD-P", "MO-H", "MO-P",
+                           "OLS", "WLS-Var", "WLS-Struct", "MinT-Sample", "MinT-Shrink")
 rolling_nazwa <- function(x) ifelse(x == "SNaive", "Seasonal Naive", x)
 
 # Zmiana ujemna oznacza poprawę. BASE musi występować raz na grupę.
@@ -43,8 +44,10 @@ rolling_lider <- function(dane, grupy, miara = "MASE") {
 
 rolling_kolory_metod <- function() c(
   BASE = wyglad$kolory$obserwacje, BU = wyglad$kolory$modele[["SNaive"]],
+  `TD-H` = "#B35B00", `TD-P` = "#D97724", `MO-H` = "#0067A5", `MO-P` = "#85388F",
   OLS = wyglad$kolory$modele[["ETS"]], `WLS-Var` = wyglad$kolory$acf_roczne,
   `WLS-Struct` = wyglad$kolory$modele[["Naive"]],
+  `MinT-Sample` = "#56733B",
   `MinT-Shrink` = wyglad$kolory$modele[["ARIMA"]]
 )
 
@@ -122,9 +125,14 @@ rolling_wykres_horyzontu <- function(dane, wartosci, rodziny, etykieta,
     ggplot2::facet_grid(miara ~ rodzina, scales = "free_y") +
     ggplot2::scale_x_continuous(breaks = sort(unique(dane$horyzont))) +
     ggplot2::scale_colour_manual(values = rolling_kolory_metod()) +
-    ggplot2::scale_linetype_manual(values = c("solid", "dashed", "dotdash", "longdash", "dotted", "twodash")) +
+    ggplot2::scale_linetype_manual(values = c(BASE = "solid", BU = "dashed",
+      `TD-H` = "longdash", `TD-P` = "dotdash", `MO-H` = "dashed", `MO-P` = "longdash",
+      OLS = "twodash", `WLS-Var` = "dotted", `WLS-Struct` = "dotdash",
+      `MinT-Sample` = "longdash", `MinT-Shrink` = "solid")) +
     ggplot2::labs(x = "Horyzont H (miesiące)", y = etykieta, colour = NULL, linetype = NULL) +
-    motyw_szeregow + ggplot2::theme(legend.position = "bottom", legend.text = ggplot2::element_text(size = 8))
+    motyw_szeregow + ggplot2::theme(legend.position = "bottom", legend.text = ggplot2::element_text(size = 8)) +
+    ggplot2::guides(colour = ggplot2::guide_legend(nrow = 3),
+                    linetype = ggplot2::guide_legend(nrow = 3))
   if (any(grepl("zmiana", wartosci))) g <- g +
     ggplot2::geom_hline(yintercept = 0, colour = wyglad$kolory$granica, linewidth = 0.3)
   g

@@ -147,6 +147,11 @@ z zapisanych `rolling_ustawienia`, `rolling_punkty` i dat podziału, bez osobnej
 tabeli parametrów. Pomocniki prezentacji są w `R/07_rolling_prezentacja.R`;
 nie zmieniają podpisów cache ani metodologii obliczeń.
 
+Prezentacja obejmuje pełny zestaw zapisanych uzgodnień: BU, TD-H, TD-P,
+MO-H, MO-P, OLS, WLS-Var, WLS-Struct, MinT-Sample i MinT-Shrink oraz BASE.
+Ten sam zestaw służy do wyboru liderów w rolling-origin i końcowym teście.
+MinT-Sample odpowiada metodzie MinT, a WLS-Var metodzie WLS z rozdziału 05.
+
 Wyniki ETS i ARIMA obejmują lokalny wybór skali. Zewnętrznych prognoz obu
 skal nie zapisano, więc analizę ETS/ETS_BC i ARIMA/ARIMA_BC można przeprowadzić
 tylko na wewnętrznych MASE z `rolling_wybory_skali`. Nie można z nich wyznaczyć

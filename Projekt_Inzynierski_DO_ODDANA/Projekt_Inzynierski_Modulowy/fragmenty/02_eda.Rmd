@@ -60,7 +60,7 @@ if (nrow(pelne_lata) > 0L && suma_wplywow > 0) {
 
 Analiza struktury dochodów wskazuje na znaczną koncentrację wpływów w dwóch największych kategoriach. Największy udział mają podatki od osób fizycznych (49,7%), a następnie wpływy z tytułu ubezpieczeń społecznych i emerytur (34,7%). Kategorie te odpowiadają łącznie za 84,4% analizowanych dochodów federalnych USA.
 
-Zaobserwowana dysproporcja wskazuje na istotne różnice skali pomiędzy szeregami czasowymi na najniższym poziomie hierarchii. Ma to znaczenie dla późniejszej oceny jakości prognoz, ponieważ miary błędów wyrażone w jednostkach bezwzględnych, takie jak MAE i RMSE, zależą od skali prognozowanych wartości. Z tego względu w analizie porównawczej zasadne jest posługiwanie się miarami skalowanymi, takimi jak MASE i RMSSE, umożliwiających ocenę błędów względem metody odniesienia.
+Zaobserwowana dysproporcja wskazuje na istotne różnice skali pomiędzy szeregami czasowymi na najniższym poziomie hierarchii. Ma to znaczenie dla późniejszej oceny jakości prognoz, ponieważ miary błędów wyrażone w jednostkach bezwzględnych, takie jak MAE i RMSE, zależą od skali prognozowanych wartości. Z tego względu w analizie porównawczej zasadne jest posługiwanie się miarami skalowanymi, takimi jak MASE i RMSSE, umożliwiającymi ocenę błędów względem metody odniesienia.
 
 Znaczne różnice w wielkości wpływów poszczególnych kategorii mogą również kształtować charakterystykę szeregów zagregowanych na wyższych poziomach hierarchii. Można oczekiwać, że cechy grupy 1 będą w dużej mierze odzwierciedlały charakterystykę szeregu podatków od osób fizycznych, natomiast w przypadku grupy 2 dominujący wpływ będą miały szeregi ubezpieczeń społecznych i emerytur oraz podatków od przedsiębiorstw. W konsekwencji trend, sezonowość oraz dynamika zmian obserwowane na poziomie grup mogą być w znacznym stopniu determinowane przez szeregi o największym udziale w strukturze wpływów.
 
@@ -200,7 +200,7 @@ ggplot() +
   )
 ```
 
-Grupa 1 odpowiada za 52.6% całkowitych wpływów, a Grupa 2 za pozostałe 47.4% w okresie treningowym.
+Grupa 1 odpowiada za 52,6% całkowitych wpływów, a Grupa 2 za pozostałe 47,4% w okresie treningowym.
 Przeprowadzono weryfikację spójności hierarchicznej danych poprzez sprawdzenie zgodności sum wartości szeregów na poszczególnych poziomach agregacji.
 
 
@@ -312,7 +312,7 @@ Poziom Grupy 2 zwiększa się szczególnie od 2021 r. Cykl roczny obejmuje
 szczyty w kwietniu, czerwcu, wrześniu i grudniu; niższe wpływy występują
 zwykle w lutym, październiku i listopadzie. Ubezpieczenia społeczne
 i emerytury nadają agregatowi znaczną część poziomu oraz kierunku zmian,
-a podatki od przedsiębiorstw wzmacniają sezonowe maksima.Większa rozpiętość wahań
+a podatki od przedsiębiorstw wzmacniają sezonowe maksima. Większa rozpiętość wahań
 po 2020 r. sugeruje potrzebę zastosowania metody Boxa-Coxa.
 
 \endminipage\par\smallskip

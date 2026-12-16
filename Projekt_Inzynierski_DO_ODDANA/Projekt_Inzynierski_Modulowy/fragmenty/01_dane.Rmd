@@ -80,64 +80,10 @@ dokładności prognoz w poszczególnych miesiącach roku. Wszystkie modele
 dopasowywane są wyłącznie do danych treningowych. Identyczny podział
 zastosowano dla wszystkich poziomów hierarchii.
 
-\newpage
-
-## Walidacja krocząca
-
-W celu ograniczenia zależności oceny dokładności prognoz od pojedynczego
-podziału danych zastosowano dodatkowo walidację kroczącą (ang. *rolling-origin*)
-z rozszerzającym się oknem treningowym (ang. *expanding window*).
-Parametry procedury zestawiono w poniższej tabeli.
-
-```{r rolling-origin-tab}
-# PREZENTACJA SCHEMATU | zestawiamy parametry walidacji kroczącej.
-
-tabela_praca(
-  dane = tibble::tibble(
-    Wskaźnik = c(
-      "Schemat okna treningowego",
-      "Początkowa długość treningu (mies.)",
-      "Końcowa długość treningu (mies.)",
-      "Przesunięcie momentu prognozy (mies.)",
-      "Liczba iteracji walidacyjnych",
-      "Horyzont prognozy w każdej iteracji (mies.)",
-      "Horyzonty oceny (mies.)",
-      "Zakres kroków objętych oceną",
-      "Walidacja wewnętrzna MIX (mies.)",
-      "Zakres danych wykorzystywanych w procedurze"
-    ),
-    Wartość = c(
-      "Rozszerzające się okno treningowe",
-      "72",
-      "114",
-      "3",
-      "15",
-      "12",
-      "3, 6, 12",
-      "Od 1 do końca danego horyzontu",
-      "12",
-      "Pierwotny zbiór treningowy"
-    )
-  ),
-  podpis = "Charakterystyka walidacji kroczącej (rolling-origin)",
-  miejsca_dz = 0,
-  wyroznienie = "brak",
-  zrodlo = "Opracowanie własne"
-)
-```
-
-W kolejnych iteracjach przesuwany jest moment sporządzania prognozy,
-przy zachowaniu niezmiennej daty początkowej zbioru treningowego.
-Okno treningowe rozszerza się zatem o kolejne obserwacje.
-Każdy horyzont oceny obejmuje wszystkie kroki od pierwszego miesiąca
-do końca danego horyzontu.
-
-W celu zachowania chronologicznego charakteru eksperymentu wszystkie parametry modeli i transformacji oraz macierze wag wyznaczane są ponownie w każdej iteracji na podstawie aktualnego zbioru treningowego.
-
-Walidacja krocząca przeprowadzana jest wyłącznie w obrębie pierwotnego
-zbioru treningowego. Końcowy okres walidacyjny pozostaje poza tym eksperymentem.
-
-Zastosowanie takiego podejścia umożliwia ocenę skuteczności modeli bazowych i metod uzgadniania prognoz dla różnych momentów ich sporządzania oraz różnych horyzontów prognostycznych.
+Dodatkowo w obrębie zbioru treningowego przeprowadzono walidację kroczącą
+z rozszerzającym się oknem treningowym. Jej przebieg oraz sposób wyboru
+modeli w wariancie MIX opisano w rozdziale „Walidacja krocząca (Rolling-Origin)”.
+Końcowy okres walidacyjny pozostaje poza tą procedurą.
 
 \newpage
 
