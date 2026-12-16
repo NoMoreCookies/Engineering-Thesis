@@ -9,7 +9,7 @@ projekt_wczytaj_etap("02_eda", envir = knitr::knit_global())
 
 ## Udział kategorii w dochodach ogółem
 
-W celu scharakteryzowania struktury dochodów federalnych USA wyznaczono procentowe udziały poszczególnych kategorii w łącznych wpływach. Obliczenia przeprowadzono na podstawie skumulowanych wartości dochodów z pełnych lat kalendarzowych należących do okresu treningowego (2016–2024). Udział każdej kategorii określono jako stosunek sumy jej wpływów do sumy wpływów wszystkich siedmiu kategorii bazowych w tym samym okresie. Otrzymane wyniki przedstawiono na rysunku \ref{fig:udzialy-kategorii-wykres}.
+W celu scharakteryzowania struktury dochodów federalnych USA wyznaczono procentowe udziały poszczególnych kategorii w łącznych wpływach. Obliczenia przeprowadzono na podstawie skumulowanych wartości dochodów z pełnych lat kalendarzowych należących do okresu treningowego (2016–2024). Analizę ograniczono do pełnych lat kalendarzowych zawartych w zbiorze treningowym, aby zapewnić jednakową reprezentację wszystkich miesięcy roku i ograniczyć wpływ sezonowości na oszacowanie struktury dochodów. Pominięto rok 2015, dla którego obserwacje rozpoczynają się w marcu, oraz rok 2025, którego część treningowa obejmuje jedynie okres od stycznia do października. Pozostałe miesiące 2025 r. należą do zbioru walidacyjnego i nie zostały wykorzystane do wyznaczania udziałów. Udział każdej kategorii określono jako stosunek sumy jej wpływów do sumy wpływów wszystkich siedmiu kategorii bazowych w tym samym okresie. Otrzymane wyniki przedstawiono na rysunku \ref{fig:udzialy-kategorii-wykres}.
 
 
 ```{r udzialy-kategorii-wykres, results='asis'}
@@ -67,7 +67,7 @@ Znaczne różnice w wielkości wpływów poszczególnych kategorii mogą równie
 ## Hierarchia
 
 
-```{r hierarchia, echo=FALSE, fig.width=8, fig.height=5, fig.align="center", fig.cap="Struktura hierarchiczna miesięcznych dochodów federalnych USA. Udziały wyznaczono na podstawie okresu treningowego. Źródło: opracowanie własne na podstawie danych U.S. Treasury."}
+```{r hierarchia, echo=FALSE, fig.width=8, fig.height=5, fig.align="center", fig.cap="Struktura hierarchiczna miesięcznych dochodów federalnych USA."}
 # RENDEROWANIE SCHEMATU | rysujemy trzy poziomy bez nowych przeliczeń:
 # korzeń → dwie grupy → siedem kategorii. Pozycje pobieramy z
 # `wezly_schemat` i `grupy_schemat`; etykiety % z `udzialy_grup`.
@@ -202,6 +202,7 @@ ggplot() +
 
 Grupa 1 odpowiada za 52.6% całkowitych wpływów, a Grupa 2 za pozostałe 47.4% w okresie treningowym.
 Przeprowadzono weryfikację spójności hierarchicznej danych poprzez sprawdzenie zgodności sum wartości szeregów na poszczególnych poziomach agregacji.
+
 
 \newpage
 

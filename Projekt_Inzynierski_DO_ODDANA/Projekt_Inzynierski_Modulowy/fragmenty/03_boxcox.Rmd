@@ -1,46 +1,97 @@
 ```{r wczytaj-03-boxcox, include=FALSE}
-# Modele oraz prognozy mieszane powstają w obliczenia/03_boxcox.R.
+# Raport prezentuje gotowe prognozy i diagnostykę z modułu obliczeniowego.
 projekt_wczytaj_etap("03_boxcox", envir = knitr::knit_global())
 bc_data <- function(x) format(as.Date(x), "%m.%Y")
-bc_okres <- function(x) paste(bc_data(range(x)), collapse = "–")
+bc_okres <- function(x) paste(bc_data(range(x)), collapse = "--")
 bc_proc <- function(x) paste0(liczba(x, 2), "%")
 bc_ets <- bc_decyzje |> filter(model == "ETS") |> arrange(id_wezla)
 bc_arima <- bc_decyzje |> filter(model == "ARIMA") |> arrange(id_wezla)
 bc_zmiana <- function(wyniki, nazwa) {
   bc_proc(abs(wyniki$poprawa_proc[wyniki$wezel == nazwa]))
 }
+bc_n_blokow <- n_distinct(statystyki_boxcox$blok)
+bc_przyklady_historii <- c("Ubezpieczenia i emerytury", "Podatki od przedsiębiorstw")
+bc_diag_przyklady <- ocena_boxcox |>
+  filter(wezel %in% bc_przyklady_historii) |>
+  mutate(wezel = factor(wezel, levels = bc_przyklady_historii)) |>
+  arrange(wezel)
+bc_kolory_wariantow <- c("Obserwacje" = wyglad$kolory$obserwacje,
+                        "Bez BC" = paleta[2], "Z BC" = "#007A77")
+bc_motyw <- motyw_szeregow +
+  theme(legend.position = "bottom", legend.box = "horizontal",
+        strip.text = element_text(size = 9),
+        axis.text = element_text(size = 8.5),
+        legend.text = element_text(size = 9))
 
-bc_tabela <- function(wyniki) {
-  tabela_praca(
-    wyniki |> transmute(Szereg = wezel, `MASE bez BC` = MASE_bez,
-                        `MASE z BC` = MASE_po, `Poprawa (%)` = poprawa_proc),
-    paste0(unique(wyniki$model), ". Błędy prognoz w okresie ", bc_okres(bc_daty_oceny)),
-    miejsca_dz = c(0, 3, 3, 2), wyroznienie = "wiersze", kolumny_oceny = 2:3,
-    zrodlo = "Opracowanie własne. Pogrubiono niższy MASE. Wartość ujemna w ostatniej kolumnie oznacza wzrost błędu względem modelu bez BC."
-  )
+bc_wykres_historii <- function() {
+  d <- dane_boxcox |>
+    filter(wezel %in% bc_przyklady_historii) |>
+    transmute(wezel = factor(wezel, levels = bc_przyklady_historii),
+              termin = as.Date(data),
+              `Skala pierwotna (mld USD)` = mld_usd,
+              `Skala po transformacji BC` = wartosc_boxcox) |>
+    tidyr::pivot_longer(-c(wezel, termin), names_to = "skala", values_to = "wartosc") |>
+    mutate(skala = factor(skala, levels = c("Skala pierwotna (mld USD)",
+                                            "Skala po transformacji BC")))
+  ggplot(d, aes(termin, wartosc)) +
+    geom_line(colour = bc_kolory_wariantow[["Z BC"]], linewidth = 0.55) +
+    facet_wrap(vars(wezel, skala), ncol = 2, scales = "free_y") +
+    scale_x_date(date_breaks = "2 years", date_labels = "%Y") +
+    labs(x = NULL, y = NULL) + bc_motyw
 }
 
-# Te same dwa węzły na obu wykresach ułatwiają porównanie reakcji modeli.
-bc_wykres <- function(rodzina) {
+bc_wykres_poprawy <- function() {
+  kolejnosc <- rev(as.character(wezly$wezel))
+  d <- bc_decyzje |>
+    mutate(model = factor(model, levels = c("ETS", "ARIMA")),
+           pozycja = match(wezel, kolejnosc) + if_else(model == "ETS", 0.21, -0.21),
+           etykieta = paste0(liczba(poprawa_proc, 2), "%"),
+           koniec_etykiety = poprawa_proc + if_else(poprawa_proc >= 0, 0.8, -0.8),
+           wyrownanie = if_else(poprawa_proc >= 0, 0, 1))
+  ggplot(d, aes(poprawa_proc, pozycja, fill = model)) +
+    geom_col(width = 0.34, orientation = "y") +
+    geom_text(aes(x = koniec_etykiety, label = etykieta, hjust = wyrownanie),
+              size = 2.35, colour = wyglad$kolory$tekst, show.legend = FALSE) +
+    scale_y_continuous(breaks = seq_along(kolejnosc),
+                       labels = stringr::str_wrap(kolejnosc, width = 29)) +
+    scale_x_continuous(labels = function(x) paste0(liczba(x, 0), "%"),
+                       breaks = scales::breaks_pretty(n = 6),
+                       expand = expansion(mult = c(0.13, 0.15))) +
+    scale_fill_manual(values = wyglad$kolory$modele[c("ETS", "ARIMA")]) +
+    labs(x = "Poprawa MASE po transformacji BC", y = NULL,
+         fill = NULL) + bc_motyw +
+    theme(panel.grid.major.y = element_line(colour = "#E6EAF0", linewidth = 0.25))
+}
+
+bc_wykres_przykladow <- function() {
   przyklady <- c("Ogółem", "Podatki od osób fizycznych")
   d <- bc_miesiace |>
-    filter(model == rodzina, wezel %in% przyklady) |>
-    transmute(wezel = factor(wezel, levels = przyklady), termin = as.Date(data),
+    filter(wezel %in% przyklady) |>
+    transmute(model = factor(model, levels = c("ETS", "ARIMA")),
+              wezel = factor(wezel, levels = przyklady), termin = as.Date(data),
               Obserwacje = rzeczywiste, `Bez BC` = prognoza_bez, `Z BC` = prognoza_po) |>
-    tidyr::pivot_longer(3:5, names_to = "seria", values_to = "kwota") |>
-    mutate(seria = factor(seria, levels = c("Obserwacje", "Bez BC", "Z BC")))
-  ggplot(d, aes(termin, kwota, colour = seria, linetype = seria)) +
-    geom_line(linewidth = 0.7) +
-    geom_point(aes(shape = seria), size = 1.5) +
-    facet_wrap(~wezel, ncol = 2, scales = "free_y") +
-    scale_colour_manual(values = c(wyglad$kolory$obserwacje, paleta[2],
-                                  wyglad$kolory$modele[[rodzina]])) +
+    tidyr::pivot_longer(4:6, names_to = "seria", values_to = "kwota") |>
+    mutate(seria = factor(seria, levels = names(bc_kolory_wariantow)))
+  # W danej kolumnie oba modele mają identyczne granice osi pionowej.
+  granice <- d |>
+    group_by(wezel) |>
+    summarise(dol = min(kwota), gora = max(kwota), .groups = "drop") |>
+    tidyr::pivot_longer(c(dol, gora), values_to = "kwota") |>
+    tidyr::crossing(model = factor(c("ETS", "ARIMA"), levels = c("ETS", "ARIMA"))) |>
+    mutate(termin = min(d$termin))
+  ggplot(d, aes(termin, kwota)) +
+    geom_blank(data = granice) +
+    geom_line(aes(colour = seria, linetype = seria), linewidth = 0.65) +
+    geom_point(aes(colour = seria, shape = seria), size = 1.3) +
+    facet_wrap(vars(model, wezel), ncol = 2, scales = "free_y",
+               labeller = label_wrap_gen(width = 38)) +
+    scale_colour_manual(values = bc_kolory_wariantow) +
     scale_linetype_manual(values = c("solid", "dashed", "solid")) +
     scale_shape_manual(values = c(16, 1, 17)) +
     scale_x_date(breaks = as.Date(bc_daty_oceny[seq(1, bc_h, by = 2)]),
                  date_labels = "%m.%y") +
-    labs(x = NULL, y = "Wpływy (mld USD)", colour = NULL, linetype = NULL, shape = NULL) +
-    motyw_szeregow
+    labs(x = NULL, y = "Wpływy (mld USD)", colour = NULL,
+         linetype = NULL, shape = NULL) + bc_motyw
 }
 ```
 
@@ -50,98 +101,127 @@ bc_wykres <- function(rodzina) {
 
 ## Cel i warunki stosowania
 
-Gdy wraz ze wzrostem dochodów rośnie amplituda miesięcznych wahań, modelowi trudniej opisać je na jednej skali. Transformacja Boxa-Coxa (BC) może wyrównać zmienność szeregu i ułatwić modelowanie sezonowości. Sprawdzamy, **dla których szeregów transformacja zmniejsza błąd prognoz ETS i ARIMA na kolejne 12 miesięcy**.
+Gdy wraz ze wzrostem dochodów rośnie amplituda miesięcznych wahań, transformacja
+Boxa-Coxa (BC) może wyrównać zmienność szeregu i ułatwić modelowanie sezonowości.
 
-W stosowanej wersji transformacji wszystkie wartości muszą być dodatnie. Sprawdzamy więc minimum każdego szeregu. Jeśli jest niższe niż 0,5 mld USD, do wszystkich obserwacji dodajemy taką samą stałą, aby minimum wyniosło 0,5 mld USD. Wymagały tego akcyza, podatki od przedsiębiorstw oraz podatki od spadków i darowizn.
+W stosowanej wersji transformacji wymagamy dodatnich obserwacji. Aby zachować odstęp od zera,
+przyjęto umowną dolną granicę równą 0,5 mld USD. Jeśli minimum szeregu było niższe,
+do wszystkich obserwacji dodawano jednakową stałą, tak aby minimum wynosiło
+0,5 mld USD. Przesunięcia wymagały akcyza, podatki od przedsiębiorstw oraz podatki
+od spadków i darowizn.
 
-Funkcją `forecast::BoxCox.lambda()` dobieramy **\(\lambda\) z przedziału \([0,1]\)** metodą Guerrero. Dla \(\lambda=0\) otrzymujemy logarytm, a dla \(\lambda=1\) zachowujemy skalę wahań. Parametr szacujemy osobno dla każdego szeregu na danych dostępnych w chwili prognozy.
+Dla każdego szeregu parametr \(\lambda \in [0,1]\) dobierano metodą Guerrero,
+będącą domyślną metodą w funkcji \texttt{BoxCox.lambda()} pakietu
+\texttt{forecast}.
 
 ## Plan eksperymentu
 
 ```{r bc-podzial}
 tabela_praca(tibble(
-  Etap = c("Dopasowanie modeli", "Wybór skali", "Ponowne dopasowanie", "Walidacja końcowa"),
+  Etap = c("Dopasowanie wstępne", "Wybór skali", "Ponowne dopasowanie", "Walidacja końcowa"),
   Okres = c(bc_okres(bc_uczenie$data), bc_okres(bc_daty_oceny),
             bc_okres(daty_trening), bc_okres(daty_walidacji)),
   Miesiące = c(n_distinct(bc_uczenie$data), bc_h, length(daty_trening), h_walidacji)
 ), "Podział danych na potrzeby wyboru skali", miejsca_dz = 0)
 ```
 
-1. **Odkładamy ostatnie 12 miesięcy treningu.** Na pierwszych `r n_distinct(bc_uczenie$data)` miesiącach dopasowujemy Naive, SNaive, ETS i ARIMA w każdym z dziesięciu węzłów. Prognozujemy cały rok bez aktualizacji modeli.
-2. **Powtarzamy prognozowanie z BC dla ETS i ARIMA.** Naive kopiuje ostatnią obserwację, a SNaive wartość z tego samego miesiąca poprzedniego roku. Po zwykłym odwróceniu transformacji odzyskalibyśmy tę samą kwotę.
-3. **Porównujemy prognozy z rzeczywistymi wpływami.** Prognozy z BC przeliczamy na mld USD z korektą średniej i odejmujemy przesunięcie. Dla każdej pary szereg–model wybieramy BC tylko wtedy, gdy obniża MASE. Przy remisie zachowujemy skalę pierwotną.
+1. **Dopasowanie i prognozowanie.** Końcowy rok treningu odkładamy na walidację
+   wewnętrzną. Na wcześniejszych danych dopasowujemy Naive, SNaive, ETS i ARIMA
+   we wszystkich węzłach oraz tworzymy prognozy bez aktualizacji modeli.
+2. **Porównanie skal.** ETS i ARIMA dopasowujemy osobno na skali pierwotnej i po BC.
+   Na obu skalach rozpatrujemy wyłącznie addytywne modele ETS. Dla ARIMA
+   dopuszczamy sezonowość, stosujemy wyszukiwanie krokowe i dokładną ocenę
+   modeli, bez przybliżeń. Zwykła transformacja odwrotna prognoz Naive i SNaive
+   odtworzyłaby tę samą kwotę, dlatego dla nich pozostawiamy skalę pierwotną.
+3. **Wybór wariantu.** Prognozy po BC przeliczamy na mld USD z korektą
+   uwzględniającą wariancję prognozy, aby przybliżyć oczekiwane wpływy, po czym
+   odejmujemy stałą przesunięcia. Dla każdej pary szereg--model wybieramy BC
+   wyłącznie przy niższym MASE w walidacji wewnętrznej.
 
-Dla 10 szeregów, dwóch modeli i dwóch wariantów otrzymujemy **`r nrow(bc_oceny)` ocen MASE i `r nrow(bc_decyzje)` decyzji**. Dane z okresu `r bc_okres(daty_walidacji)` pozostają do niezależnej oceny wybranych prognoz.
-
-\clearpage
-
-## Wpływ transformacji na prognozy ETS
-
-Funkcją `forecast::ets()` dopasowujemy modele na obu skalach. Ustawienie `additive.only = TRUE` ogranicza wybór do modeli addytywnych. Prognozy otrzymujemy za pomocą funkcji `forecast::forecast()`.
-
-MASE to średni błąd bezwzględny z 12 miesięcy oceny podzielony przez średnią bezwzględną różnicę rok do roku w próbie uczącej. Im niższy MASE, tym lepsza prognoza.
-
-```{r bc-wyniki-ets}
-bc_tabela(bc_ets)
-```
-
-**ETS z BC wygrywa w `r sum(bc_ets$bc)` z `r nrow(bc_ets)` szeregów.** Największy spadek MASE występuje w ubezpieczeniach i emeryturach (`r bc_zmiana(bc_ets, "Ubezpieczenia i emerytury")`). Dla dochodów ogółem błąd maleje o `r bc_zmiana(bc_ets, "Ogółem")`, a dla podatków od osób fizycznych o `r bc_zmiana(bc_ets, "Podatki od osób fizycznych")`.
-
-```{r bc-przyklady-ets, fig.height=2.55, fig.cap="Prognozy ETS przed transformacją i po niej na tle rzeczywistych wpływów."}
-bc_wykres("ETS")
-```
-
-W kwietniu 2025 r. transformacja ogranicza niedoszacowanie wpływów w obu pokazanych szeregach. Najbardziej traci na niej ETS dla podatków od przedsiębiorstw, gdzie MASE rośnie o `r bc_zmiana(bc_ets, "Podatki od przedsiębiorstw")`.
+**MASE** porównuje średni błąd bezwzględny prognozy z historycznym błędem
+sezonowej metody naiwnej, obliczonym na próbie uczącej.
+Niższy MASE oznacza dokładniejszą prognozę;
+wartość 1 oznacza błędy równe historycznemu punktowi odniesienia.
 
 \clearpage
 
-## Wpływ transformacji na prognozy ARIMA
+## Stabilizacja zmienności
 
-Na każdej skali funkcja `forecast::auto.arima()` dobiera model osobno. Uwzględniamy sezonowość (`seasonal = TRUE`), stosujemy wyszukiwanie krokowe (`stepwise = TRUE`) i wyłączamy przybliżoną ocenę modeli (`approximation = FALSE`). Prognozy wyznaczamy funkcją `forecast::forecast()`.
+Na pełnym treningu porównano `r bc_n_blokow` bloków po 12 miesięcy z okresu
+`r bc_okres(bloki_boxcox$data)`, obliczając w każdym odchylenie standardowe.
 
-```{r bc-wyniki-arima}
-bc_tabela(bc_arima)
-```
+**Współczynnik zmienności odchyleń standardowych (CV SD)** to odchylenie
+standardowe odchyleń z bloków podzielone przez ich średnią. Dla każdego bloku 12 miesięcy obliczono odchylenie standardowe dochodów, opisujące wielkość wahań wewnątrz tego okresu. Następnie oceniono zróżnicowanie uzyskanych odchyleń między blokami, dzieląc ich odchylenie standardowe przez ich średnią. Niższa wartość CV SD oznacza, że wielkość wahań jest bardziej zbliżona w kolejnych blokach
 
-**ARIMA z BC wygrywa w `r sum(bc_arima$bc)` z `r nrow(bc_arima)` szeregów.** W grupie 1 MASE spada z `r liczba(bc_arima$MASE_bez[bc_arima$wezel == "Grupa 1"], 3)` do `r liczba(bc_arima$MASE_po[bc_arima$wezel == "Grupa 1"], 3)`, czyli o `r bc_zmiana(bc_arima, "Grupa 1")`. To największa poprawa w całym eksperymencie.
-
-```{r bc-przyklady-arima, fig.height=2.55, fig.cap="Prognozy ARIMA przed transformacją i po niej na tle rzeczywistych wpływów."}
-bc_wykres("ARIMA")
-```
-
-Dla dochodów ogółem BC obniża błąd ARIMA o `r bc_zmiana(bc_arima, "Ogółem")`. Dla podatków od osób fizycznych podnosi go o `r bc_zmiana(bc_arima, "Podatki od osób fizycznych")`, choć w ETS pomaga. **Skalę wybieramy więc osobno dla każdej pary szereg–model.**
-
-\clearpage
-
-## Prognozy mieszane ETS i ARIMA
-
-Po wyborze skali dołączamy do treningu 12 miesięcy wykorzystanych do porównania wariantów. Na wszystkich `r length(daty_trening)` miesiącach ponownie dopasowujemy modele, a dla szeregów z BC aktualizujemy przesunięcie i parametr \(\lambda\). Następnie tworzymy prognozy na okres **`r bc_okres(daty_walidacji)`**.
-
-Dla każdego modelu tworzymy zestaw prognoz mieszanych. W każdym węźle przez wszystkie 12 miesięcy stosujemy wariant, który uzyskał niższy MASE w ocenie wewnętrznej. Przykładowo dla akcyzy wybieramy ETS z BC i ARIMA bez BC, a dla pozostałych dochodów odwrotnie.
-
-```{r bc-wynik-mieszany}
-bc_mieszane <- bc_prognozy_finalne |>
-  filter(model %in% c("ETS", "ARIMA"))
-bc_wynik <- bc_mieszane |>
-  group_by(id_wezla, wezel, model) |>
-  arrange(data, .by_group = TRUE) |>
-  summarise(skala = if_else(first(bc), "BC", "Bez BC"),
-            poczatek = first(prognoza), koniec = last(prognoza), .groups = "drop") |>
-  tidyr::pivot_wider(names_from = model, values_from = c(skala, poczatek, koniec)) |>
-  arrange(id_wezla) |>
-  select(wezel, skala_ETS, poczatek_ETS, koniec_ETS, skala_ARIMA, poczatek_ARIMA, koniec_ARIMA)
-bc_terminy <- bc_data(range(daty_walidacji))
-bc_tab <- tabela_praca(
-  bc_wynik, "Wybrane warianty i prognozy w pierwszym i ostatnim miesiącu (mld USD)",
-  nazwy_kolumn = c("Szereg", "Skala", bc_terminy, "Skala", bc_terminy),
-  miejsca_dz = 2, rozmiar_czcionki = 9,
-  zrodlo = "Opracowanie własne. BC oznacza prognozę po powrocie do pierwotnej skali."
+```{r bc-diagnostyka-tabela}
+bc_diag_tab <- ocena_boxcox |>
+  transmute(Szereg = wezel, `CV SD przed` = cv_sd_przed, `CV SD po` = cv_sd_po)
+tabela_praca(
+  bc_diag_tab, "CV SD przed transformacją i po niej na pełnym treningu",
+  miejsca_dz = c(0, 3, 3), rozmiar_czcionki = 9,
+  zrodlo = "Opracowanie własne."
 )
-kableExtra::add_header_above(bc_tab, c(" " = 1, "ETS" = 3, "ARIMA" = 3), bold = TRUE)
 ```
 
-**Wybieramy transformację w `r sum(bc_decyzje$bc)` z `r nrow(bc_decyzje)` przypadków.** Oba modele korzystają z niej dla dochodów ogółem, grupy 1, ceł oraz ubezpieczeń i emerytur. W grupie 2, podatkach od przedsiębiorstw i podatkach od spadków i darowizn oba pozostają na skali pierwotnej.
+Dla ubezpieczeń i emerytur CV SD zmalał z
+`r liczba(bc_diag_przyklady$cv_sd_przed[1], 3)` do
+`r liczba(bc_diag_przyklady$cv_sd_po[1], 3)`, a dla podatków od przedsiębiorstw
+z `r liczba(bc_diag_przyklady$cv_sd_przed[2], 3)` do
+`r liczba(bc_diag_przyklady$cv_sd_po[2], 3)`.
+W obu szeregach zmienność między blokami stała się bardziej wyrównana.
 
-**W przypadku ceł korzyść jest niewielka.** MASE spada o `r bc_zmiana(bc_ets, "Cła")` dla ETS i o `r bc_zmiana(bc_arima, "Cła")` dla ARIMA. Obie prognozy po transformacji nadal mają MASE bliski 10. Oznacza to błąd około dziesięciokrotnie większy od historycznego błędu sezonowej metody naiwnej.
+```{r bc-historia-przed-po, fig.height=3.25, fig.cap="Ubezpieczenia i emerytury (góra) oraz podatki od przedsiębiorstw (dół). Po lewej skala pierwotna, po prawej skala po BC."}
+bc_wykres_historii()
+```
 
-Ostatecznie uzyskaliśmy **`r nrow(bc_mieszane)` prognoz mieszanych** dla ETS i ARIMA oraz `r nrow(bc_prognozy_finalne)-nrow(bc_mieszane)` prognoz Naive i SNaive. Ich trafność ocenimy na danych z ostatnich 12 miesięcy, które nie uczestniczyły w wyborze skali.
+\clearpage
+
+## Wyniki wyboru skali
+
+```{r bc-wyniki-laczne}
+bc_wyniki_tab <- bc_decyzje |>
+  select(id_wezla, wezel, model, MASE_bez, MASE_po) |>
+  tidyr::pivot_wider(names_from = model, values_from = c(MASE_bez, MASE_po)) |>
+  arrange(id_wezla) |>
+  select(wezel, MASE_bez_ETS, MASE_po_ETS, MASE_bez_ARIMA, MASE_po_ARIMA)
+bc_wyniki_kable <- tabela_praca(
+  bc_wyniki_tab, paste0("MASE w walidacji wewnętrznej: ", bc_okres(bc_daty_oceny)),
+  nazwy_kolumn = c("Szereg", "Bez BC", "Z BC", "Bez BC", "Z BC"),
+  miejsca_dz = 3, rozmiar_czcionki = 9,
+  zrodlo = "Opracowanie własne."
+)
+kableExtra::add_header_above(bc_wyniki_kable,
+                           c(" " = 1, "ETS" = 2, "ARIMA" = 2), bold = TRUE)
+```
+
+```{r bc-poprawa-mase, fig.height=3.0, fig.cap="Poprawa MASE po BC. Słupki na prawo od zera oznaczają spadek błędu, na lewo jego wzrost."}
+bc_wykres_poprawy()
+```
+
+
+Wpływ transformacji Boxa--Coxa na dokładność prognoz zależy od szeregu
+i rodziny modelu. Największy względny spadek MASE odnotowano dla ARIMA
+w grupie 1 (51,75\%). Dla ubezpieczeń i emerytur transformacja przyniosła
+zbliżoną poprawę w obu modelach: 21,12\% dla ETS i 20,20\% dla ARIMA.
+
+Odmienne wyniki uzyskano dla podatków od osób fizycznych: MASE modelu ETS
+zmniejszył się o 16,33\%, natomiast dla ARIMA wzrósł o 13,17\%.
+W przypadku podatków od przedsiębiorstw transformacja pogorszyła prognozy
+obu modeli. Dla ceł poprawa była niewielka i wyniosła odpowiednio 0,11\%
+oraz 0,26\%.
+\clearpage
+
+## Przykłady prognoz ETS i ARIMA
+
+```{r bc-przyklady-wspolne, fig.height=4.8, fig.cap="Prognozy ETS (górny wiersz) i ARIMA (dolny wiersz) bez transformacji i po BC na tle obserwacji z walidacji wewnętrznej."}
+bc_wykres_przykladow()
+```
+
+Wykresy ilustrują przebieg prognoz, lecz o wyborze wariantu decyduje błąd z całego
+okresu oceny. Poprawa w pojedynczym miesiącu, np. przy kwietniowym szczycie wpływów,
+nie musi oznaczać poprawy we wszystkich pozostałych miesiącach.
+
+W dalszej części pracy oznaczenia **ETS** i **ARIMA** odnoszą się do prognoz
+po indywidualnym wyborze skali dla każdego szeregu: z BC lub bez BC.
+Po wyborze skali modele ponownie dopasowano na całym treningu,
+przeszacowując parametry transformacji. Wszystkie prognozy wyrażono w mld USD.

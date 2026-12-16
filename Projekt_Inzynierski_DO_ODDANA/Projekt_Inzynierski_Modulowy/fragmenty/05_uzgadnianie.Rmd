@@ -91,13 +91,11 @@ wagi_raport_05 <- uzg2_diagnostyka_wag |>
 
 # Uzgadnianie prognoz hierarchicznych
 
-Sprawdzamy, jak uzgadnianie zmienia dokładność prognoz Naive, SNaive, ETS i ARIMA. Dla każdej metody kontrolujemy sumowanie prognoz w hierarchii. MASE przed i po uzgodnieniu liczymy na tych samych obserwacjach walidacyjnych.
+Sprawdzamy, jak uzgadnianie zmienia dokładność prognoz Naive, SNaive, ETS i ARIMA.
 
-Tabele pokazują tylko zmienione prognozy. Pogrubienie oznacza poprawę, a pusta komórka brak zmiany prognozy. Wykresy pokazują największą poprawę i największe pogorszenie w danej metodzie. Średnia z miesięcznych zmian błędu na wykresie odpowiada zmianie MASE.
+## Metoda oddolna (Bottom-Up, BU)
 
-## Bottom-Up (BU)
-
-BU sumuje prognozy kategorii do prognoz grup, a następnie do dochodów ogółem. **Pomijamy kategorie oraz całe prognozy Naive i SNaive.** Kategorie są punktem wyjścia metody. Oba modele naiwne korzystają w każdym kroku z tego samego historycznego miesiąca dla wszystkich węzłów, więc ich prognozy już się sumują.
+BU sumuje prognozy kategorii do prognoz grup, a następnie do dochodów ogółem. **Pomijamy Naive i SNaive.** 
 
 ```{r tabela-bu-05}
 wyniki_metody_05("BU")

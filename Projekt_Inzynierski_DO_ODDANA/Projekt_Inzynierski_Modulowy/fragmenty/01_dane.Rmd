@@ -10,17 +10,51 @@ projekt_wczytaj_etap("01_dane", envir = knitr::knit_global())
 
 ## Charakterystyka danych
 
-`r opis_zrodla` Analiza obejmuje okres od `r miesiac(min(miesiace))`
-do `r miesiac(max(miesiace))`. Obserwacje są miesięczne, a kwoty
-wyrażamy w miliardach USD.
+`r opis_zrodla` Podstawową charakterystykę zbioru oraz jego podział
+chronologiczny przedstawiono w poniższej tabeli.
 
 
 ```{r charakterystyka}
-# PREZENTACJA TABELI | wyświetlamy gotowe wskaźniki bez wyróżniania.
-# Funkcja `tabela_praca` kotwiczy tabelę przy tym miejscu w PDF.
+# PREZENTACJA TABELI | łączymy charakterystykę i podział chronologiczny.
+# Wartości pochodzą z gotowego cache; nie zmieniamy obliczeń etapu.
+
+okres_tabeli <- function(daty) {
+  paste(
+    format(as.Date(min(daty)), "%m.%Y"),
+    format(as.Date(max(daty)), "%m.%Y"),
+    sep = " - "
+  )
+}
+
+okres_z_liczebnoscia <- function(daty) {
+  sprintf("%s (%d miesięcy)", okres_tabeli(daty), length(daty))
+}
+
+charakterystyka_i_podzial <- tibble::tibble(
+  Wskaźnik = c(
+    "Okres obserwacji",
+    "Okres treningowy",
+    "Okres walidacyjny",
+    "Częstotliwość obserwacji",
+    "Liczba obserwacji miesięcznych na szereg",
+    "Liczba szeregów czasowych",
+    "Liczba poziomów hierarchii",
+    "Jednostka"
+  ),
+  Wartość = c(
+    okres_tabeli(miesiace),
+    okres_z_liczebnoscia(daty_trening),
+    okres_z_liczebnoscia(daty_walidacji),
+    "Miesięczna",
+    as.character(length(miesiace)),
+    as.character(nrow(wezly)),
+    as.character(dplyr::n_distinct(wezly$poziom)),
+    "mld USD"
+  )
+)
 
 tabela_praca(
-  dane = tabela_charakterystyka,
+  dane = charakterystyka_i_podzial,
   podpis = "Charakterystyka zbioru danych",
   miejsca_dz = 0,
   wyroznienie = "brak",
@@ -28,34 +62,32 @@ tabela_praca(
 )
 ```
 
-Dane źródłowe obejmują 140 obserwacji miesięcznych, od marca 2015 r. do października 2026 r. Dziewięć kodów składowych zagregowano do siedmiu kategorii bazowych, uzyskując łącznie 980 obserwacji na najniższym poziomie hierarchii. Kontrola kompletności nie wykazała brakujących obserwacji dla analizowanych kodów w rozpatrywanym okresie.
+Dane źródłowe obejmują `r dplyr::n_distinct(pozycje$kod)` kodów składowych,
+które zagregowano do `r n_kategorii` kategorii bazowych. Kontrola kompletności
+nie wykazała brakujących obserwacji dla analizowanych kodów w rozpatrywanym okresie.
 
-Na potrzeby prognozowania hierarchicznego kategorie bazowe przypisano do dwóch grup pośrednich, obejmujących odpowiednio trzy i cztery kategorie.
-Podział ten przyjęto według kryterium ilościowego, dążąc do uzyskania agregatów o zbliżonej skali wpływów.
-Suma obu grup wyznacza najwyższy poziom hierarchii, odpowiadający całkowitym dochodom federalnym. Ostatecznie otrzymano strukturę obejmującą 10 szeregów czasowych na trzech poziomach agregacji: ogółem, grup i kategorii bazowych.
+Kategorię „Ubezpieczenia i emerytury” utworzono przez zsumowanie trzech pozycji źródłowych: wpływów z ubezpieczeń związanych z zatrudnieniem i powszechnym systemem emerytalnym (kod 50), ubezpieczenia od bezrobocia (kod 60) oraz pozostałych systemów emerytalnych (kod 70). [Agregacja odpowiada kategorii „Social Insurance and Retirement Receipts” stosowanej przez Departament Skarbu USA.](https://fiscaldata.treasury.gov/static-data/published-reports/mts/MonthlyTreasuryStatement_202610.pdf#page=36)
 
-
-\newpage
 
 ## Podział chronologiczny
 
+Zbiór podzielono chronologicznie, odkładając końcowy okres na walidację.
+Taki podział odtwarza warunki prognozowania, w których wartości przyszłe
+przewiduje się na podstawie wcześniejszych obserwacji.
 
-```{r podzial}
-# PREZENTACJA PODZIAŁU | zestawiamy okres treningu i walidacji.
-# Tabela jest zakotwiczona w PDF przez `tabela_raportu`.
+Okres walidacyjny obejmuje pełny roczny cykl sezonowy, co umożliwia ocenę
+dokładności prognoz w poszczególnych miesiącach roku. Wszystkie modele
+dopasowywane są wyłącznie do danych treningowych. Identyczny podział
+zastosowano dla wszystkich poziomów hierarchii.
 
-tabela_praca(
-  dane = tabela_podział,
-  podpis = "Podział na częśc treningową i walidacyjną",
-  miejsca_dz = 0,
-  wyroznienie = "brak",
-  zrodlo = "Opracowanie własne"
-)
-```
+\newpage
 
-Zbiór danych podzielono chronologicznie na część treningową obejmującą 128 miesięcy (marzec 2015 r. – październik 2025 r.) oraz część walidacyjną obejmującą ostatnie 12 miesięcy (listopad 2025 r. – październik 2026 r.). Zastosowanie podziału chronologicznego pozwala odtworzyć rzeczywiste warunki prognozowania, w których przewidywane są wartości przyszłe na podstawie wcześniejszych obserwacji.
+## Walidacja krocząca
 
-Horyzont walidacji równy 12 miesiącom odpowiada pełnemu cyklowi sezonowemu analizowanych szeregów. Umożliwia to ocenę dokładności prognoz w poszczególnych miesiącach roku, z uwzględnieniem potencjalnych wahań sezonowych. Wszystkie modele dopasowywane są wyłącznie do danych treningowych. Identyczny podział zastosowano dla wszystkich poziomów hierarchii.
+W celu ograniczenia zależności oceny dokładności prognoz od pojedynczego
+podziału danych zastosowano dodatkowo walidację kroczącą (ang. *rolling-origin*)
+z rozszerzającym się oknem treningowym (ang. *expanding window*).
+Parametry procedury zestawiono w poniższej tabeli.
 
 ```{r rolling-origin-tab}
 # PREZENTACJA SCHEMATU | zestawiamy parametry walidacji kroczącej.
@@ -94,15 +126,16 @@ tabela_praca(
 )
 ```
 
-W celu ograniczenia zależności oceny dokładności prognoz od pojedynczego podziału danych zastosowano dodatkowo walidację kroczącą (ang. *Rolling Origin*) z rozszerzającym się oknem treningowym (ang. *expanding window*).
-
-Początkowy zbiór treningowy obejmuje 72 obserwacje miesięczne, od marca 2015 r. do lutego 2021 r. W kolejnych iteracjach moment sporządzania prognozy przesuwany jest o trzy miesiące, przy zachowaniu niezmiennej daty początkowej zbioru treningowego. W ten sposób uzyskano 15 iteracji walidacyjnych, w których długość zbioru treningowego wzrasta od 72 do 114 miesięcy.
-
-W każdej iteracji wyznaczane są prognozy na 12 kolejnych miesięcy. Ocena ich dokładności przeprowadzana jest dla trzech horyzontów: 3, 6 oraz 12 miesięcy.
+W kolejnych iteracjach przesuwany jest moment sporządzania prognozy,
+przy zachowaniu niezmiennej daty początkowej zbioru treningowego.
+Okno treningowe rozszerza się zatem o kolejne obserwacje.
+Każdy horyzont oceny obejmuje wszystkie kroki od pierwszego miesiąca
+do końca danego horyzontu.
 
 W celu zachowania chronologicznego charakteru eksperymentu wszystkie parametry modeli i transformacji oraz macierze wag wyznaczane są ponownie w każdej iteracji na podstawie aktualnego zbioru treningowego.
 
-Walidacja krocząca przeprowadzana jest wyłącznie w obrębie pierwotnego zbioru treningowego. Końcowy okres walidacyjny, obejmujący miesiące od listopada 2025 r. do października 2026 r., pozostaje poza tym eksperymentem.
+Walidacja krocząca przeprowadzana jest wyłącznie w obrębie pierwotnego
+zbioru treningowego. Końcowy okres walidacyjny pozostaje poza tym eksperymentem.
 
 Zastosowanie takiego podejścia umożliwia ocenę skuteczności modeli bazowych i metod uzgadniania prognoz dla różnych momentów ich sporządzania oraz różnych horyzontów prognostycznych.
 

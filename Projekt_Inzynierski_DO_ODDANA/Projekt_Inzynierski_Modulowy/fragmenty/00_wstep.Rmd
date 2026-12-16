@@ -2,25 +2,11 @@
 
 ## Wprowadzenie do tematyki pracy
 
-Prognozowanie szeregów czasowych służy wyznaczaniu przyszłych wartości
-na podstawie dotychczasowych obserwacji. Przykładem są dochody federalne Stanów
-Zjednoczonych, które można rozpatrywać jako sumę ogółem oraz w podziale
-na kategorie wpływów. Taka struktura prowadzi do zagadnienia
-prognozowania hierarchicznych szeregów czasowych.
+Prognozowanie szeregów czasowych polega na przewidywaniu przyszłych wartości na podstawie danych historycznych. W niniejszej pracy analizowane są dochody federalne Stanów Zjednoczonych, które można rozpatrywać zarówno jako dochody ogółem, jak i w podziale na poszczególne kategorie wpływów. Taki sposób organizacji danych pozwala na utworzenie hierarchicznej struktury szeregów czasowych.
 
-W hierarchii zależności między szeregami wynikają z ich sumowania.
-Prognozy przygotowane osobno dla poszczególnych poziomów mogą jednak
-nie spełniać tych zależności: suma prognoz kategorii nie musi być równa
-prognozie wielkości ogółem. Metody uzgadniania prognoz pozwalają uzyskać
-wyniki zgodne z przyjętą strukturą agregacji. Ocena ich przydatności
-wymaga zbadania zarówno spójności hierarchii, jak i dokładności prognoz
-na poszczególnych jej poziomach.
+Podstawowym problemem prognozowania hierarchicznych szeregów czasowych jest zachowanie spójności prognoz na wszystkich poziomach hierarchii. W przypadku niezależnego prognozowania poszczególnych szeregów suma prognoz kategorii bazowych nie musi być równa prognozie dochodów ogółem. Rozwiązaniem tego problemu są metody uzgadniania prognoz, które zapewniają ich zgodność ze strukturą hierarchii. W pracy zbadano, czy zastosowanie tych metod, oprócz zapewnienia spójności, pozwala również poprawić dokładność prognoz.
 
-W pracy rozpatrywane są również sezonowość danych miesięcznych,
-zróżnicowanie skali i zmienności poszczególnych szeregów oraz wpływ
-transformacji Boxa–Coxa na wyniki prognozowania. Porównanie metod
-obejmuje jeden końcowy podział chronologiczny i walidację kroczącą,
-umożliwiającą ocenę prognoz sporządzanych w różnych momentach.
+\newpage
 
 ## Cele i pytania badawcze
 
@@ -51,10 +37,8 @@ Realizacja celu głównego obejmuje następujące cele szczegółowe:
 4. **Analiza skuteczności na różnych poziomach hierarchii** — sprawdzenie,
    czy korzyści wynikające z uzgadniania są jednakowe na poziomie
    zagregowanym i na poziomach niższych.
-5. **Ocena efektywności obliczeniowej** — porównanie dokładności prognoz
-   z czasem wykonywania poszczególnych metod uzgadniania.
-6. **Ocena istotności i możliwości uogólnienia wyników** — sprawdzenie,
-   czy zaobserwowane różnice między metodami są statystycznie istotne
+5. **Ocena istotności i możliwości uogólnienia wyników** — sprawdzenie,
+   czy zaobserwowane różnice między metodami są istotne
    oraz na ile uzyskane wnioski mogą mieć zastosowanie poza analizowanym
    zbiorem danych.
 
@@ -66,28 +50,20 @@ Przyjętym celom odpowiada pięć podstawowych pytań badawczych:
   prognoz hierarchicznych szeregów czasowych?
 - **Pytanie 2.** Która z analizowanych metod uzgadniania prognoz charakteryzuje
   się najwyższą skutecznością predykcyjną i czy różnice między metodami
-  są statystycznie istotne?
-- **Pytanie 3.** Jaka jest relacja między dokładnością prognoz a czasem
-  obliczeń poszczególnych metod uzgadniania?
-- **Pytanie 4.** W jaki sposób długość horyzontu prognozy wpływa na skuteczność
+  są istotne?
+- **Pytanie 3.** W jaki sposób długość horyzontu prognozy wpływa na skuteczność
   poszczególnych metod uzgadniania i modeli bazowych?
-- **Pytanie 5.** W jakim stopniu uzyskane wyniki można uogólnić na inne zbiory
+- **Pytanie 4.** W jakim stopniu uzyskane wyniki można uogólnić na inne zbiory
   danych i czy możliwe jest sformułowanie uniwersalnych rekomendacji
   dotyczących wyboru metody uzgadniania?
-
-### Pytanie dodatkowe — plan maksimum
-
-**PB6.** Czy głębokość i stopień zbalansowania struktury hierarchicznej
-wpływają na skuteczność poszczególnych metod uzgadniania prognoz?
 
 ## Zakres i sposób realizacji badań
 
 Analiza dotyczy miesięcznych dochodów federalnych Stanów Zjednoczonych
 od marca 2015 r. do października 2026 r. Dane pochodzą z tabeli 9 raportu
-*Monthly Treasury Statement* Departamentu Skarbu USA. Przyjęta hierarchia
-obejmuje siedem kategorii bazowych, dwie grupy pośrednie i dochody
-ogółem, tworząc łącznie dziesięć szeregów czasowych. Kwoty analizowane
-są w miliardach USD.
+*Monthly Treasury Statement* Departamentu Skarbu USA. 
+Przyjęta hierarchia obejmuje siedem kategorii bazowych, dwie grupy pośrednie i dochody
+ogółem, tworząc łącznie dziesięć szeregów czasowych
 
 Porównanie obejmuje metody Bottom-Up, Top-Down i Middle-Out oraz
 uzgadnianie z wykorzystaniem OLS, WLS i MinT. Dokładność prognoz
@@ -97,10 +73,6 @@ zagregowanych z sumami prognoz ich składowych.
 
 Końcowe dwanaście miesięcy stanowi wydzielony zbiór walidacyjny.
 Dodatkowo w obrębie wcześniejszych danych przeprowadzana jest walidacja
-krocząca z rozszerzającym się oknem treningowym. W każdym oknie modele,
-parametry transformacji i wagi uzgadniania wyznaczane są na podstawie
-dostępnych wówczas danych treningowych. Dobór modeli w wariancie MIX
-wykorzystuje walidację wewnętrzną. Taki schemat pozwala oceniać prognozy
-bez korzystania przy ich przygotowaniu z przyszłych obserwacji.
+krocząca z rozszerzającym się oknem treningowym.
 
 
