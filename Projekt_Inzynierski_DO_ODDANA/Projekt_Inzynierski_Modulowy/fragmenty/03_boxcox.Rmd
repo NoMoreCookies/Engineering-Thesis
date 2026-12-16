@@ -178,6 +178,8 @@ bc_wykres_historii()
 
 ## Wyniki wyboru skali
 
+Zielone tło i pogrubienie oznaczają wybrany wariant; jasnoczerwone tło -- niewybrany.
+
 ```{r bc-wyniki-laczne}
 bc_wyniki_tab <- bc_decyzje |>
   select(id_wezla, wezel, model, MASE_bez, MASE_po) |>
@@ -190,8 +192,37 @@ bc_wyniki_kable <- tabela_praca(
   miejsca_dz = 3, rozmiar_czcionki = 9,
   zrodlo = "Opracowanie własne."
 )
-kableExtra::add_header_above(bc_wyniki_kable,
+bc_kolory_wyboru <- c(wybrany = "#E2F0E7", niewybrany = "#FBE8E6")
+for (rodzina_bc in c("ETS", "ARIMA")) {
+  decyzje_modelu <- bc_decyzje |> filter(model == rodzina_bc)
+  po_bc <- decyzje_modelu$bc[match(bc_wyniki_tab$wezel, decyzje_modelu$wezel)]
+  stopifnot(length(po_bc) == nrow(bc_wyniki_tab), !anyNA(po_bc))
+  kolumny_modelu <- if (rodzina_bc == "ETS") c(2L, 3L) else c(4L, 5L)
+  for (j in seq_along(kolumny_modelu)) {
+    wybrany <- if (j == 1L) !po_bc else po_bc
+    bc_wyniki_kable <- kableExtra::column_spec(
+      bc_wyniki_kable, kolumny_modelu[j], bold = wybrany,
+      border_right = kolumny_modelu[j] == 3L,
+      background = if_else(wybrany, bc_kolory_wyboru[["wybrany"]],
+                            bc_kolory_wyboru[["niewybrany"]])
+    )
+  }
+}
+bc_wyniki_kable <- kableExtra::add_header_above(bc_wyniki_kable,
                            c(" " = 1, "ETS" = 2, "ARIMA" = 2), bold = TRUE)
+if (knitr::is_latex_output()) {
+  bc_wyniki_latex <- gsub(
+    "\\multicolumn{2}{c}{\\textbf{ETS}}",
+    "\\multicolumn{2}{c|}{\\textbf{ETS}}",
+    as.character(bc_wyniki_kable), fixed = TRUE
+  )
+  knitr::asis_output(paste0(
+    "\\begingroup\n\\setlength{\\arrayrulewidth}{1.2pt}\n",
+    bc_wyniki_latex, "\n\\endgroup"
+  ))
+} else {
+  bc_wyniki_kable
+}
 ```
 
 ```{r bc-poprawa-mase, fig.height=3.0, fig.cap="Poprawa MASE po BC. Słupki na prawo od zera oznaczają spadek błędu, na lewo jego wzrost."}
@@ -221,7 +252,9 @@ Wykresy ilustrują przebieg prognoz, lecz o wyborze wariantu decyduje błąd z c
 okresu oceny. Poprawa w pojedynczym miesiącu, np. przy kwietniowym szczycie wpływów,
 nie musi oznaczać poprawy we wszystkich pozostałych miesiącach.
 
-W dalszej części pracy oznaczenia **ETS** i **ARIMA** odnoszą się do prognoz
-po indywidualnym wyborze skali dla każdego szeregu: z BC lub bez BC.
-Po wyborze skali modele ponownie dopasowano na całym treningu,
-przeszacowując parametry transformacji. Wszystkie prognozy wyrażono w mld USD.
+W dalszej części pracy oznaczenia **ETS** i **ARIMA** odnoszą się do wariantów
+wyróżnionych zielonym tłem w tabeli wyników wyboru skali. Po wyborze skali
+modele ponownie dopasowano na całym
+treningu, przeszacowując parametry transformacji dla wariantów z BC.
+Wszystkie prognozy wyrażono w mld USD; dla wariantów z BC zastosowano
+transformację odwrotną z korektą średniej i odjęto stałą przesunięcia.

@@ -21,6 +21,18 @@ stopifnot(
 if (!exists("rolling_podsumowanie")) stop("Brak rolling_podsumowanie")
 stopifnot(
   all(c(3L,6L,12L) %in% unique(rolling_podsumowanie$horyzont)),
-  all(is.finite(rolling_podsumowanie$RMSE))
+  all(is.finite(rolling_podsumowanie$MASE)),
+  all(is.finite(rolling_podsumowanie$RMSSE)),
+  identical(rolling_modele, c("Naive", "SNaive", "ETS", "ARIMA")),
+  setequal(rolling_prognozy$rodzina,
+           c(rolling_modele, if (rolling_ustawienia$oblicz_mix) "MIX")),
+  nrow(rolling_wybory_skali) == length(rolling_punkty) * nrow(wezly) * 2L,
+  !anyDuplicated(rolling_wybory_skali[c("n_trening", "id_wezla", "model")]),
+  all(rolling_wybory_skali$bc ==
+        (rolling_wybory_skali$MASE_TRUE < rolling_wybory_skali$MASE_FALSE))
 )
+if (rolling_ustawienia$oblicz_mix) {
+  stopifnot(all(rolling_wybrane_modele$model %in% rolling_modele),
+            nrow(rolling_wybrane_modele) == length(rolling_punkty) * nrow(wezly))
+}
 message("Kontrole struktury i podstawowych wyników: PASS")

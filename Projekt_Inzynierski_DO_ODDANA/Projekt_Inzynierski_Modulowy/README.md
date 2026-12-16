@@ -131,8 +131,14 @@ PDF-y powstają w `wyniki/`. Po kompilacji odtwórz kopię, którą śledzi Git 
 
 ### 07 — Rolling-origin
 Wejście: wcześniejsze dane i funkcje uzgadniania.
-Wyjście: `rolling_wyniki_okien`, `rolling_prognozy`, `rolling_podsumowanie`, `rolling_diagnostyka`, pliki `cache/rolling/origin_*.rds`.
+Wyjście: `rolling_wyniki_okien`, `rolling_prognozy`, `rolling_podsumowanie`, `rolling_wybory_skali`, `rolling_diagnostyka`, pliki `cache/rolling/origin_*.rds`.
 Kontrola: okno początkowe 72, krok 3, H=3/6/12; brak podglądu przyszłości w oknach i przeliczenie parametrów w każdym oknie.
+
+Rolling-origin porównuje Naive, SNaive, ETS, ARIMA i opcjonalnie MIX. W każdym lokalnym treningu ETS i ARIMA wybierają skalę na jego ostatnich 12 miesiącach według MASE (BC tylko przy ścisłej poprawie), po czym są dopasowywane ponownie na całym lokalnym treningu. Wykorzystują funkcje `bc_przygotuj()` i `bc_prognozuj()` z modułu 03, w tym lambda [0, 1], addytywne ETS, ustawienia ARIMA i korektę średniej. Prognozy i reszty do uzgadniania pochodzą z tego samego wybranego wariantu. ETS_BC i ARIMA_BC nie są osobnymi rodzinami w wynikach rolling-origin.
+
+MIX wybiera jedną z czterech metod według RMSE na wewnętrznych 12 miesiącach; dopasowanie ETS i ARIMA do tej oceny obejmuje dodatkowy, wcześniejszy wybór skali. `rolling_wybory_skali` przechowuje decyzje dla pełnych lokalnych treningów. Zmiana kodu unieważnia dotychczasowe podpisy okien; uruchom `Rscript uruchom.R render 07`, aby przeliczyć wyniki i wygenerować aktualny PDF.
+
+`Rscript R/testy_rolling_origin.R` sprawdza zgodność z wynikami modułu 03 na identycznym treningu, niezmienność po usunięciu przyszłych obserwacji oraz zgodność skali prognoz i reszt. Wymaga aktualnego cache etapu 07.
 
 Każdy etap zapisuje **pełny stan R** po wykonaniu obliczeń w `cache/XX_nazwa.rds`, dzięki czemu kolejny etap otrzymuje wszystkie obiekty, typy `tsibble` i modele, a nie tylko tekstowe kolumny. Cena tego uproszczenia: kolejne pliki RDS mogą zawierać wspólne dane i zajmować więcej miejsca. W przyszłości można przejść na węższe kontrakty obiektów.
 

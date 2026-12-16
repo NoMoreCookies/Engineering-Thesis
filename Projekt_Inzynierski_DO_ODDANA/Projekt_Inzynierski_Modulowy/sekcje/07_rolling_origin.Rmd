@@ -28,7 +28,8 @@ kandydaci <- c(".", "..", "../..")
 root <- kandydaci[file.exists(file.path(kandydaci, "R", "01_cache.R"))][1L]
 if (is.na(root)) stop("Nie można zlokalizować katalogu głównego projektu.")
 root <- normalizePath(root, winslash = "/", mustWork = TRUE)
-knitr::opts_knit$set(root.dir = root)
+# Rysunki i plik .tex muszą mieć ten sam katalog bazowy.
+knitr::opts_knit$set(root.dir = file.path(root, "sekcje"))
 # Konfiguracja pochodzi wyłącznie z R/parametry.R, a nie z YAML.
 # Brak YAML `params:` eliminuje blokadę wiązania podczas Knit.
 params <- dget(file.path(root, "R", "parametry.R"))

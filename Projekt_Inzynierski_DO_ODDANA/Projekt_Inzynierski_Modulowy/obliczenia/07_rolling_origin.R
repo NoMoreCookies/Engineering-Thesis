@@ -1,28 +1,5 @@
-# 07_rolling_origin: kod obliczeniowy wyciągnięty z pełnego raportu.
+# 07_rolling_origin: lokalny wybór skali jak w module 03 i uzgadnianie prognoz.
 # Zasada: NIE rysuje i NIE generuje tabel w PDF. Wyniki zapisuje zewnętrzny runner.
-# Źródło prawdy: referencja/raport_oryginalny.Rmd.
-
-# Transformacja odwrotna w niezależnie dopasowywanych oknach.
-srednia_odwrocona_boxcox <- function(mu, sigma2, lambda) {
-  stopifnot(
-    length(lambda) == 1L, is.finite(lambda),
-    length(mu) == length(sigma2),
-    all(is.finite(mu)), all(is.finite(sigma2)),
-    all(sigma2 >= 0)
-  )
-  if (abs(lambda) < 1e-8) {
-    return(exp(mu) * (1 + sigma2 / 2))
-  }
-  podstawa <- 1 + lambda * mu
-  if (any(!is.finite(podstawa)) || any(podstawa <= 0)) {
-    stop(paste(
-      "Nie można bezpiecznie zastosować korekty średniej Boxa-Coxa:",
-      "1 + lambda * prognoza musi być dodatnie."
-    ))
-  }
-  podstawa^(1 / lambda) *
-    (1 + (1 - lambda) * sigma2 / (2 * podstawa^2))
-}
 
 # ===== ORYGINALNY CHUNK: rolling-konfiguracja (linia 5648) =====
 # ============================================================
@@ -49,150 +26,90 @@ rolling_punkty <- seq.int(
   by = rolling_ustawienia$krok_poczatku
 )
 stopifnot(length(rolling_punkty) >= 1L)
-rolling_rodziny <- if (rolling_ustawienia$oblicz_mix) {
-  uzg2_rodziny
-} else {
-  setdiff(uzg2_rodziny, "MIX")
-}
+rolling_modele <- c("Naive", "SNaive", "ETS", "ARIMA")
+rolling_rodziny <- c(rolling_modele, if (rolling_ustawienia$oblicz_mix) "MIX")
 rolling_daty_poczatkow <- as.Date(daty_trening[rolling_punkty])
 
 
 # ===== ORYGINALNY CHUNK: rolling-funkcje-modeli (linia 5713) =====
-# ============================================================
-# rolling_dopasuj_okno() — sześć rodzin modeli dla jednego okna
-# ============================================================
-#' Dopasowuje sześć rodzin modeli do jednego okna treningowego.
+# Wybór skali na ostatnich 12 miesiącach wyłącznie lokalnego treningu.
+# Korzystamy z tych samych modeli, lambda [0, 1] i korekty co w module 03.
+rolling_wybierz_skale <- function(ucz) {
+  daty <- sort(unique(ucz$data))
+  stopifnot(length(daty) >= 4L * okres_sezonowy)
+  ucz_wew <- dplyr::filter(ucz, data %in% head(daty, -okres_sezonowy))
+  test_wew <- dplyr::filter(ucz, data %in% tail(daty, okres_sezonowy))
+  przygotowane <- bc_przygotuj(ucz_wew)
+  kandydaci <- bc_prognozuj(ucz_wew, przygotowane, okres_sezonowy)$prognozy
+  rzeczywiste <- z_panelami(test_wew) |>
+    dplyr::transmute(id_wezla, data, rzeczywiste = mld_usd)
+  skale <- rolling_mianowniki(ucz_wew)
+  oceny <- kandydaci |>
+    dplyr::filter(model %in% c("ETS", "ARIMA")) |>
+    dplyr::left_join(rzeczywiste, by = c("id_wezla", "data")) |>
+    dplyr::left_join(skale, by = "id_wezla") |>
+    dplyr::group_by(id_wezla, model, bc) |>
+    dplyr::summarise(
+      MASE = mean(abs(rzeczywiste - prognoza)) / dplyr::first(mianownik_mase),
+      .groups = "drop"
+    ) |>
+    tidyr::pivot_wider(names_from = bc, values_from = MASE,
+                       names_prefix = "MASE_") |>
+    dplyr::mutate(bc = MASE_TRUE < MASE_FALSE)
+  stopifnot(nrow(oceny) == 2L * nrow(uzg2_meta),
+            !anyDuplicated(oceny[c("id_wezla", "model")]),
+            all(is.finite(oceny$MASE_TRUE)), all(is.finite(oceny$MASE_FALSE)),
+            max(ucz_wew$data) < min(test_wew$data))
+  oceny
+}
+
+#' Dopasowuje cztery metody po lokalnym wyborze skali dla ETS i ARIMA.
 #' @param ucz Hierarchiczny tsibble z obserwacjami treningowymi.
 #' @param przyszle Hierarchiczny tsibble z miesiącami do prognozowania.
 #' @param z_resztami Czy obliczyć dodatkowo reszty jednokrokowe.
-#' @return Lista: prognozy w mld USD i ewentualnie reszty w mld USD.
-#' @details Dla BC szacuje c i lambda tylko na ucz; nie modyfikuje wejść.
-#' @examples # rolling_dopasuj_okno(fragment_treningu, fragment_przyszly)
+#' @return Lista: prognozy i reszty w mld USD, parametry BC, wybór skali.
+#' @details Wybór i ponowna estymacja wykorzystują wyłącznie ucz.
 rolling_dopasuj_okno <- function(ucz, przyszle, z_resztami = TRUE) {
-  # --- 1. Walidacja wejść -----------------------------------
   daty_ucz <- sort(unique(ucz$data))
   daty_przyszle <- sort(unique(przyszle$data))
   stopifnot(
     length(daty_ucz) >= 4L * okres_sezonowy,
     length(daty_przyszle) >= 1L,
-    max(daty_ucz) < min(daty_przyszle),
+    identical(daty_przyszle, max(daty_ucz) + seq_along(daty_przyszle)),
     nrow(ucz) == length(daty_ucz) * nrow(uzg2_meta),
     nrow(przyszle) == length(daty_przyszle) * nrow(uzg2_meta)
   )
-  przyszle_klucze <- dplyr::select(przyszle, -mld_usd)
-
-  # --- 2. Cztery modele bez transformacji -------------------
-  modele <- fabletools::model(
-    ucz,
-    Naive = fable::NAIVE(mld_usd),
-    SNaive = fable::SNAIVE(mld_usd ~ lag(okres_sezonowy)),
-    ETS = fable::ETS(mld_usd),
-    ARIMA = fable::ARIMA(mld_usd, approximation = FALSE),
-    .safely = FALSE
+  ucz <- bc_dane_treningowe(ucz)
+  wybor_skali <- rolling_wybierz_skale(ucz)
+  plan <- dplyr::bind_rows(
+    dplyr::select(wybor_skali, id_wezla, model, bc),
+    tidyr::crossing(id_wezla = uzg2_meta$id_wezla,
+                    model = c("Naive", "SNaive"), bc = FALSE)
   )
-  prog_zwykle <- z_panelami(fabletools::forecast(modele, new_data = przyszle_klucze)) |>
-    dplyr::transmute(
-      id_wezla, data, model = as.character(.model), prognoza = .mean
-    )
-
-  # --- 3. Przesunięcie i Guerrero na lokalnym treningu ------
-  par <- z_panelami(ucz) |>
-    dplyr::group_by(id_wezla) |>
-    dplyr::summarise(
-      minimum = min(mld_usd),
-      przesuniecie = max(0, minimum_boxcox - min(mld_usd)),
-      .groups = "drop"
-    )
-  przes <- z_panelami(ucz) |>
-    dplyr::left_join(
-      dplyr::select(par, id_wezla, przesuniecie), by = "id_wezla"
-    ) |>
-    dplyr::arrange(id_wezla, data) |>
-    dplyr::mutate(przesunieta = mld_usd + przesuniecie)
-  stopifnot(all(is.finite(przes$przesunieta)),
-            all(przes$przesunieta >= minimum_boxcox - 1e-8))
-  lambdy <- przes |>
-    dplyr::group_by(id_wezla) |>
-    dplyr::summarise(
-      lambda = unname(feasts::guerrero(
-        przesunieta, .period = okres_sezonowy,
-        lower = -0.9, upper = 2
-      )),
-      .groups = "drop"
-    )
-  par <- dplyr::left_join(par, lambdy, by = "id_wezla")
-  stopifnot(nrow(par) == nrow(uzg2_meta), all(is.finite(par$lambda)))
-  dane_bc <- przes |>
-    dplyr::left_join(
-      dplyr::select(par, id_wezla, lambda), by = "id_wezla"
-    ) |>
-    dplyr::group_by(id_wezla) |>
-    dplyr::mutate(
-      wartosc_boxcox = fabletools::box_cox(przesunieta, dplyr::first(lambda))
-    ) |>
-    dplyr::ungroup() |>
-    dplyr::select(data, grupa, kategoria, wartosc_boxcox) |>
-    tsibble::as_tsibble(index = data, key = c(grupa, kategoria))
-
-  # --- 4. Dwa modele po Boxie-Coxie -------------------------
-  modele_bc <- fabletools::model(
-    dane_bc,
-    ETS_BC = fable::ETS(wartosc_boxcox),
-    ARIMA_BC = fable::ARIMA(wartosc_boxcox, approximation = FALSE),
-    .safely = FALSE
-  )
-  prog_bc <- z_panelami(fabletools::forecast(
-    modele_bc, new_data = przyszle_klucze
-  )) |>
-    dplyr::left_join(
-      dplyr::select(par, id_wezla, lambda, przesuniecie),
-      by = "id_wezla"
-    ) |>
-    dplyr::group_by(id_wezla, .model) |>
-    dplyr::mutate(
-      prognoza = srednia_odwrocona_boxcox(
-        .mean, distributional::variance(wartosc_boxcox),
-        dplyr::first(lambda)
-      ) - dplyr::first(przesuniecie)
-    ) |>
-    dplyr::ungroup() |>
-    dplyr::transmute(id_wezla, data, model = as.character(.model), prognoza)
-  prognozy <- dplyr::bind_rows(prog_zwykle, prog_bc)
+  przygotowane <- bc_przygotuj(ucz)
+  dopasowanie <- bc_prognozuj(ucz, przygotowane, length(daty_przyszle),
+                             zapisz_reszty = z_resztami)
+  prognozy <- dopasowanie$prognozy |>
+    dplyr::semi_join(plan, by = c("id_wezla", "model", "bc")) |>
+    dplyr::select(id_wezla, data, model, bc, prognoza)
   stopifnot(
     !anyDuplicated(prognozy[c("id_wezla", "data", "model")]),
-    nrow(prognozy) == nrow(przyszle) * 6L,
+    nrow(prognozy) == nrow(przyszle) * length(rolling_modele),
     all(is.finite(prognozy$prognoza)),
-    setequal(unique(prognozy$model), uzg2_rodziny[1:6])
+    setequal(prognozy$model, rolling_modele),
+    setequal(prognozy$data, daty_przyszle)
   )
-  if (!z_resztami) return(list(prognozy = prognozy, parametry = par))
-
-  # --- 5. Jednokrokowe reszty modeli w mld USD --------------
-  reszty_zwykle <- z_panelami(fabletools::augment(modele)) |>
-    dplyr::transmute(
-      id_wezla, data, model = as.character(.model), blad = mld_usd - .fitted
-    )
-  reszty_bc <- z_panelami(fabletools::augment(modele_bc)) |>
-    dplyr::left_join(
-      dplyr::select(par, id_wezla, lambda, przesuniecie), by = "id_wezla"
-    ) |>
-    dplyr::group_by(id_wezla, .model) |>
-    dplyr::mutate(
-      dopasowane_mld = fabletools::inv_box_cox(
-        .fitted, dplyr::first(lambda)
-      ) - dplyr::first(przesuniecie)
-    ) |>
-    dplyr::ungroup() |>
-    dplyr::left_join(
-      dplyr::select(z_panelami(ucz), id_wezla, data, mld_usd),
-      by = c("id_wezla", "data")
-    ) |>
-    dplyr::transmute(
-      id_wezla, data, model = as.character(.model),
-      blad = mld_usd - dopasowane_mld
-    )
-  reszty <- dplyr::bind_rows(reszty_zwykle, reszty_bc)
-  stopifnot(!anyDuplicated(reszty[c("id_wezla", "data", "model")]))
-  list(prognozy = prognozy, reszty = reszty, parametry = par)
+  reszty <- NULL
+  if (z_resztami) {
+    reszty <- dopasowanie$reszty |>
+      dplyr::semi_join(plan, by = c("id_wezla", "model", "bc")) |>
+      dplyr::select(id_wezla, data, model, bc, blad)
+    stopifnot(nrow(reszty) == nrow(ucz) * length(rolling_modele),
+              !anyDuplicated(reszty[c("id_wezla", "data", "model")]),
+              max(reszty$data) < min(daty_przyszle))
+  }
+  list(prognozy = prognozy, reszty = reszty,
+       parametry = przygotowane$parametry, wybor_skali = wybor_skali)
 }
 
 # ============================================================
@@ -201,7 +118,7 @@ rolling_dopasuj_okno <- function(ucz, przyszle, z_resztami = TRUE) {
 #' Wybiera rodzinę o najmniejszym RMSE w każdym węźle.
 #' @param ucz Wyłącznie lokalny trening bieżącego punktu startowego.
 #' @return Tabela id_wezla i model; nie używa zewnętrznej walidacji.
-#' @details Dopasowanie wewnętrzne wykorzystuje te same sześć rodzin.
+#' @details Cztery metody; ETS i ARIMA wybierają skalę na wcześniejszym oknie.
 #' @examples # rolling_wybierz_modele(fragment_treningu)
 rolling_wybierz_modele <- function(ucz) {
   # --- 1. Chronologiczny podział lokalnego treningu ----------
@@ -222,7 +139,7 @@ rolling_wybierz_modele <- function(ucz) {
       RMSE = sqrt(mean((rzeczywiste - prognoza)^2)),
       .groups = "drop"
     ) |>
-    dplyr::mutate(kolejnosc = match(model, uzg2_rodziny[1:6])) |>
+    dplyr::mutate(kolejnosc = match(model, rolling_modele)) |>
     dplyr::arrange(id_wezla, RMSE, kolejnosc)
   # --- 3. Jedna rodzina na węzeł -----------------------------
   wyb <- wyniki |>
@@ -251,7 +168,7 @@ rolling_wybierz_modele <- function(ucz) {
 rolling_macierz_reszt <- function(reszty, model = NULL, wybrane = NULL) {
   # --- 1. Wybór rodziny -------------------------------------
   if (is.null(wybrane)) {
-    stopifnot(length(model) == 1L, model %in% uzg2_rodziny[1:6])
+    stopifnot(length(model) == 1L, model %in% rolling_modele)
     d <- dplyr::filter(reszty, .data$model == .env$model)
   } else {
     stopifnot(nrow(wybrane) == nrow(uzg2_meta),
@@ -411,6 +328,7 @@ rolling_jeden_poczatek <- function(n_trening) {
     prognozy = dane_prognoz,
     mianowniki = dplyr::mutate(rolling_mianowniki(ucz), n_trening = n_trening),
     wybrane = if (!is.null(wyb)) dplyr::mutate(wyb, n_trening = n_trening) else NULL,
+    wybor_skali = dplyr::mutate(dopasowanie$wybor_skali, n_trening = n_trening),
     diagnostyka = dplyr::bind_rows(diag_wagi)
   )
 }
@@ -422,7 +340,9 @@ rolling_jeden_poczatek <- function(n_trening) {
 # ============================================================
 # Każdy punkt startowy ma własny RDS: w razie przerwania wznawiamy bez
 # przeliczania zakończonych okien; podpis zawiera hash kodu i zależności.
+dir.create(file.path("cache", "rolling"), recursive = TRUE, showWarnings = FALSE)
 rolling_wyniki_okien <- lapply(rolling_punkty, function(poczatek) {
+  message("[ROLLING] ", poczatek, "/", max(rolling_punkty))
   plik_okna <- file.path(
     "cache", "rolling", sprintf("origin_%03d.rds", as.integer(poczatek))
   )
@@ -449,6 +369,9 @@ rolling_mianowniki_wszystkie <- dplyr::bind_rows(
 rolling_wybrane_modele <- dplyr::bind_rows(
   lapply(rolling_wyniki_okien, `[[`, "wybrane")
 )
+rolling_wybory_skali <- dplyr::bind_rows(
+  lapply(rolling_wyniki_okien, `[[`, "wybor_skali")
+)
 rolling_diagnostyka <- dplyr::bind_rows(
   lapply(rolling_wyniki_okien, `[[`, "diagnostyka")
 )
@@ -457,6 +380,8 @@ stopifnot(
   nrow(rolling_prognozy) == length(rolling_punkty) *
     nrow(uzg2_meta) * rolling_ustawienia$maksimum_horyzontu *
     length(rolling_rodziny) * length(uzg2_metody),
+  setequal(rolling_prognozy$rodzina, rolling_rodziny),
+  nrow(rolling_wybory_skali) == length(rolling_punkty) * 2L * nrow(uzg2_meta),
   all(as.Date(rolling_prognozy$data) > rolling_prognozy$poczatek),
   all(as.Date(rolling_prognozy$data) <= as.Date(max(daty_trening))),
   setequal(sort(unique(rolling_prognozy$krok)),
