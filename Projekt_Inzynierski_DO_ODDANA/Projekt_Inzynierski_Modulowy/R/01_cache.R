@@ -1,7 +1,7 @@
 # Narzędzia cache (RDS) dla projektu modułowego.
 # Skrypty źródłowe i cache są w korzeniu projektu (używaj Rscript uruchom.R).
 projekt_etapy <- c("01_dane", "02_eda", "03_boxcox", "04_prognozy_bazowe",
-                   "05_prognozy_boxcox", "06_uzgadnianie", "07_rolling_origin")
+                   "05_uzgadnianie", "07_rolling_origin")
 
 projekt_root <- function() {
   dirs <- c(".", "..", "../..", "../../..")

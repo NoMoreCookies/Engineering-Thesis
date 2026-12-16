@@ -150,10 +150,10 @@ bc_przygotuj <- function(proba) {
 
 # W obu próbach i na obu skalach stosujemy ustawienia z prezentacji.
 # Każdy model jest dobierany od nowa, również po dołączeniu roku oceny.
-bc_prognozuj <- function(proba, przygotowane, h) {
+bc_prognozuj <- function(proba, przygotowane, h, zapisz_reszty = FALSE) {
   przyszlosc <- max(proba$data) + seq_len(h)
   wezly_proby <- split(przygotowane$dane, przygotowane$dane$id_wezla)
-  kandydaci <- lapply(wezly_proby, function(d) {
+  wyniki <- lapply(wezly_proby, function(d) {
     d <- arrange(d, data)
     stopifnot(identical(d$data, sort(unique(proba$data))))
     y <- bc_ts(d$mld_usd, d$data)
@@ -187,22 +187,37 @@ bc_prognozuj <- function(proba, przygotowane, h) {
         bez_korekty <- forecast::InvBoxCox(pred, lambda) - przes
         kwota <- forecast::InvBoxCox(pred, lambda, biasadj = TRUE, fvar = v) - przes
       }
-      tibble(id_wezla = first(d$id_wezla), wezel = first(d$wezel), data = przyszlosc,
+      prognozy <- tibble(id_wezla = first(d$id_wezla), wezel = first(d$wezel), data = przyszlosc,
              model = nazwa, bc = po_bc, struktura = fc$method, prognoza = as.numeric(kwota),
              mu_bc = if (po_bc) pred else NA_real_, wariancja_bc = v,
              bez_korekty = as.numeric(bez_korekty))
+      reszty <- NULL
+      if (zapisz_reszty) {
+        dopasowane <- as.numeric(stats::fitted(fc))
+        stopifnot(length(dopasowane) == nrow(d))
+        if (po_bc) {
+          stopifnot(all(1 + lambda * dopasowane[is.finite(dopasowane)] > 0))
+          dopasowane <- forecast::InvBoxCox(dopasowane, lambda, biasadj = TRUE, fvar = v[1]) - przes
+        }
+        reszty <- tibble(id_wezla = first(d$id_wezla), data = d$data,
+                         model = nazwa, bc = po_bc, blad = d$mld_usd - dopasowane)
+      }
+      list(prognozy = prognozy, reszty = reszty)
     }
-    bind_rows(lapply(c("Naive", "SNaive", "ETS", "ARIMA"), jedna_prognoza, po_bc = FALSE),
-              lapply(c("ETS", "ARIMA"), jedna_prognoza, po_bc = TRUE))
-  }) |>
-    bind_rows() |>
+    zwykle <- lapply(c("Naive", "SNaive", "ETS", "ARIMA"), jedna_prognoza, po_bc = FALSE)
+    po_transformacji <- lapply(c("ETS", "ARIMA"), jedna_prognoza, po_bc = TRUE)
+    warianty <- c(zwykle, po_transformacji)
+    list(prognozy = bind_rows(lapply(warianty, function(w) w$prognozy)),
+         reszty = bind_rows(lapply(warianty, function(w) w$reszty)))
+  })
+  kandydaci <- bind_rows(lapply(wyniki, function(w) w$prognozy)) |>
     arrange(id_wezla, model, bc, data)
   stopifnot(nrow(kandydaci) == 6L * h * nrow(wezly),
             !anyDuplicated(kandydaci[c("id_wezla", "model", "bc", "data")]),
             all(is.finite(kandydaci$prognoza)),
             all(is.finite(kandydaci$bez_korekty[kandydaci$bc])),
             all(kandydaci$data > max(proba$data)))
-  kandydaci
+  list(prognozy = kandydaci, reszty = bind_rows(lapply(wyniki, function(w) w$reszty)))
 }
 
 # Jedno odcięcie sezonu wewnątrz treningu. Żadna wartość testowa nie wchodzi do oceny.
@@ -224,7 +239,7 @@ bc_skale <- z_panelami(bc_uczenie) |>
 stopifnot(all(is.finite(bc_skale$skala) & bc_skale$skala > 0))
 
 bc_parametry_uczenia <- bc_przygotuj(bc_uczenie)
-bc_walidacja <- bc_prognozuj(bc_uczenie, bc_parametry_uczenia, bc_h) |>
+bc_walidacja <- bc_prognozuj(bc_uczenie, bc_parametry_uczenia, bc_h)$prognozy |>
   left_join(bc_obserwacje, by = c("id_wezla", "data")) |>
   left_join(bc_skale, by = "id_wezla") |>
   mutate(blad = rzeczywiste - prognoza, bezwzgledny = abs(blad))
@@ -280,7 +295,13 @@ przesuniete_boxcox <- bc_pelny$przesuniete
 lambda_boxcox <- bc_pelny$lambda
 dane_boxcox <- bc_pelny$dane
 
-bc_kandydaci <- bc_prognozuj(bc_trening, bc_pelny, h_walidacji)
+bc_dopasowanie <- bc_prognozuj(bc_trening, bc_pelny, h_walidacji, zapisz_reszty = TRUE)
+bc_kandydaci <- bc_dopasowanie$prognozy
+bc_reszty_kandydatow <- bc_dopasowanie$reszty
+stopifnot(nrow(bc_reszty_kandydatow) == 6L * nrow(bc_trening),
+          !anyDuplicated(bc_reszty_kandydatow[c("id_wezla", "model", "bc", "data")]),
+          max(bc_reszty_kandydatow$data) < min(daty_walidacji))
+rm(bc_dopasowanie)
 bc_plan <- bind_rows(
   select(bc_decyzje, id_wezla, model, bc),
   bc_bazowe |> filter(model %in% c("Naive", "SNaive")) |> select(id_wezla, model, bc)

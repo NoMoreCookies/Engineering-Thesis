@@ -12,8 +12,7 @@
 | 02_eda | `obliczenia/02_eda.R` | `sekcje/02_eda.Rmd` | `cache/02_eda.rds` | Struktura dochodów i pełna hierarchia; pary wykresów historii i sezonowości dla 7 wybranych szeregów, interpretacje |
 | 03_boxcox | `obliczenia/03_boxcox.R` | `sekcje/03_boxcox.Rmd` | `cache/03_boxcox.rds` | Wybór skali dla ETS i ARIMA według MASE i prognozy mieszane |
 | 04_prognozy_bazowe | `obliczenia/04_prognozy_bazowe.R` | `sekcje/04_prognozy_bazowe.Rmd` | `cache/04_prognozy_bazowe.rds` | Naive, SNaive, ETS, ARIMA – modele i ocena |
-| 05_prognozy_boxcox | `obliczenia/05_prognozy_boxcox.R` | `sekcje/05_prognozy_boxcox.Rmd` | `cache/05_prognozy_boxcox.rds` | ETS_BC i ARIMA_BC, transformacja odwrotna, metryki |
-| 06_uzgadnianie | `obliczenia/06_uzgadnianie.R` | `sekcje/06_uzgadnianie.Rmd` | `cache/06_uzgadnianie.rds` | BU, TD, MO, OLS, WLS, MinT, MIX |
+| 05_uzgadnianie | `obliczenia/05_uzgadnianie.R` | `sekcje/05_uzgadnianie.Rmd` | `cache/05_uzgadnianie.rds` | BU, TD, MO, OLS, WLS, MinT, MIX |
 | 07_rolling_origin | `obliczenia/07_rolling_origin.R` | `sekcje/07_rolling_origin.Rmd` | `cache/07_rolling_origin.rds` | Expanding-window rolling-origin, H=3/6/12 i MIX |
 
 Dodatkowo:
@@ -64,10 +63,10 @@ Rscript uruchom.R render 00
 Wstęp nie wymaga danych ani cache. Jest dołączany przed rozdziałem o danych
 w `raport_glowny.Rmd` oraz uwzględniany przez `render wszystkie`.
 
-**Zmieniasz tylko wygląd tabeli / wykresu / tekst w sekcji 06:**
+**Zmieniasz tylko wygląd tabeli / wykresu / tekst w sekcji 05:**
 
 ```powershell
-Rscript uruchom.R render 06
+Rscript uruchom.R render 05
 ```
 
 Po zmianach obliczenia nie będą ponowione, o ile podpis źródeł i obliczeń pozostał niezmieniony. Runner najpierw odczytuje małe `*.meta.rds`, a właściwy duży RDS otwiera dopiero podczas renderowania.
@@ -79,7 +78,7 @@ Rscript uruchom.R oblicz 05
 Rscript uruchom.R render 05
 ```
 
-Etapy 06 i 07 zostaną oznaczone jako nieaktualne: przed ich renderowaniem nastąpi przeliczenie zależności.
+Zmiana etapu 05 unieważnia cache rolling-origin w etapie 07.
 
 **Zmieniasz horyzont lub plik danych:** zrób to w `R/parametry.R` i uruchom odpowiednie obliczenia ponownie. Edytowanie samego YAML w `.Rmd` nie zmienia wyników cache.
 
@@ -118,22 +117,17 @@ Uruchom `Rscript uruchom.R render 03` z katalogu projektu. Polecenie przelicza p
 
 Na ostatnich 12 miesiącach treningu porównujemy MASE bez transformacji i z transformacją. Na wcześniejszych danych dobieramy przesunięcie do minimum 0,5 mld USD i parametr λ z przedziału [0, 1] metodą Guerrero. Na obu skalach pakiet `forecast` dobiera modele osobno przez `ets(additive.only = TRUE)` i `auto.arima(seasonal = TRUE, stepwise = TRUE, approximation = FALSE)`. Przy remisie pozostaje skala pierwotna.
 
-Po wyborze skali ponownie dopasowujemy modele na pełnym treningu. W `cache/03_boxcox.rds` znajdują się m.in. `bc_decyzje`, `bc_prognozy_finalne`, `parametry_boxcox` i `dane_boxcox`. Moduły 04–06 nadal dopasowują własne modele i nie korzystają z `bc_prognozy_finalne`.
+Po wyborze skali ponownie dopasowujemy modele na pełnym treningu. W `cache/03_boxcox.rds` zapisujemy m.in. `bc_decyzje`, `bc_prognozy_finalne`, oba warianty skali w `bc_kandydaci` i ich reszty treningowe w `bc_reszty_kandydatow`.
 
 ### 04 — Modele bazowe
-Wejście: `trening`, `walidacja`.
-Wyjście: `modele_bazowe`, `prognozy_bazowe` (Naive, SNaive, ETS, ARIMA), `bledy_bazowe` i `bledy_bazowe_tabela` (MAE, RMSE, MASE, RMSSE dla każdego węzła i modelu).
-Kontrola: 10 węzłów × 12 miesięcy (lub `h_walidacji`) × 4 modele; kompletne, skończone miary oraz dodatnie mianowniki skalowania wyliczone wyłącznie z sezonowych różnic treningu.
+`Rscript uruchom.R render 04` ocenia `bc_prognozy_finalne` na końcowym oknie walidacji. ETS i ARIMA przejmują wybory skali z etapu 03. Wyniki to `prognozy_bazowe`, `bledy_bazowe` oraz `srednie_bazowe` z równymi wagami węzłów i z równymi wagami poziomów.
 
-### 05 — Prognozy Box-Cox
-Wejście: `dane_boxcox`, `parametry_boxcox`, modele bazowe.
-Wyjście: modele ETS_BC/ARIMA_BC, `prognozy_boxcox_mld`, porównania i metryki.
-Kontrola: odwrotna transformacja i odjęcie przesunięcia; finalne błędy w mld USD.
+### 05 — Uzgadnianie
+`Rscript uruchom.R render 05` przedstawia BU, TD-H, TD-P, MO-H, MO-P, OLS, WLS (wariancje reszt), MinT i MinT Shrink dla czterech prognoz bazowych z etapu 04. Warianty H wykorzystują sumy treningowe, warianty P wykorzystują proporcje prognoz z danego miesiąca. Kontrole obejmują addytywność, zachowanie prognoz na poziomie wyjściowym i zgodność wyników BASE z etapem 04. `porownania_05` rozróżnia niezmienione prognozy i remisy MASE, a `miesieczne_zmiany_05` przechowuje składniki zmiany MASE. Średnie dla całej hierarchii są w `srednie_05`, a średnie poszczególnych poziomów w `poziomy_05`.
 
-### 06 — Uzgadnianie
-Wejście: prognozy 04 i 05, `trening`, `wezly`, hierarchia.
-Wyjście: BU, TD-H/P, MO-H/P, OLS, WLS-Var/Struct, MinT-Sample/Shrink oraz MIX, ich diagnostyka, tabele i prognozy.
-Kontrola: macierz S 10×7; addytywność dla każdej prognozy i każdego miesiąca; brak wykorzystania walidacji przy MIX.
+Obliczenia zachowują również warianty pomocnicze ETS_BC, ARIMA_BC, MIX i WLS-Struct. Wariant MIX wybiera najniższe RMSE spośród sześciu kandydatów z okna wewnętrznego etapu 03. W porównaniach szczegółowych pomijamy prognozy identyczne z bazą. Raport nie zawiera odrębnego rozdziału prognoz Boxa-Coxa, ponieważ wybór skali i przygotowanie prognoz należą do etapu 03.
+
+PDF-y powstają w `wyniki/`. Po kompilacji odtwórz kopię, którą śledzi Git w `sekcje/`, zgodnie z przykładem dla modułu 03.
 
 ### 07 — Rolling-origin
 Wejście: wcześniejsze dane i funkcje uzgadniania.
@@ -185,7 +179,7 @@ Rscript uruchom.R status
 Rscript uruchom.R oblicz 01
 Rscript uruchom.R oblicz wszystkie
 Rscript uruchom.R render 03
-Rscript uruchom.R render 06
+Rscript uruchom.R render 05
 Rscript uruchom.R render wszystkie
 Rscript uruchom.R raport
 Rscript uruchom.R testy

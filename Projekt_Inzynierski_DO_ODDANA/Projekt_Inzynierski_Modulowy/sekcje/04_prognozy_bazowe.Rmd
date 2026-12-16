@@ -1,15 +1,11 @@
 ---
-title: "Projekt inżynierski – moduł 4: Naive"
-subtitle: "Prognozowanie hierarchicznych szeregów czasowych"
-author: "Kacper Szmigielski, Laura Nowak, Szymon Smoła"
 lang: pl
 linestretch: 1.15
 fontsize: 12pt
 geometry: a4paper, margin=24mm
 output:
   pdf_document:
-    toc: true
-    toc_depth: 2
+    toc: false
     number_sections: true
     latex_engine: xelatex
     fig_crop: false
@@ -17,9 +13,10 @@ header-includes:
   - \usepackage{booktabs}
   - \usepackage{float}
   - \usepackage{fontspec}
-  - \setmainfont{EB Garamond}
+  - \IfFileExists{EBGaramond-Regular.otf}{\setmainfont{EBGaramond-Regular.otf}[ItalicFont=EBGaramond-Italic.otf,BoldFont=EBGaramond-Bold.otf,BoldItalicFont=EBGaramond-BoldItalic.otf]}{\setmainfont{EB Garamond}}
   - \usepackage{colortbl}
   - \usepackage{xcolor}
+  - \AtBeginDocument{\setcounter{section}{3}\hypersetup{pdftitle={Dokładność prognoz bazowych},pdfauthor={Kacper Szmigielski, Laura Nowak, Szymon Smoła}}}
 ---
 
 ```{r przygotowanie-modulu-04, include=FALSE}

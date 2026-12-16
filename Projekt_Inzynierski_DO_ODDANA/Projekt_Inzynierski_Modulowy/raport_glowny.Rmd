@@ -64,12 +64,7 @@ cat(knitr::knit_child(file.path(root, "fragmenty", "04_prognozy_bazowe.Rmd"),
 ```
 
 ```{r raport-sekcja-05, results='asis'}
-cat(knitr::knit_child(file.path(root, "fragmenty", "05_prognozy_boxcox.Rmd"),
-                     quiet=TRUE, envir=knitr::knit_global()), sep="\n")
-```
-
-```{r raport-sekcja-06, results='asis'}
-cat(knitr::knit_child(file.path(root, "fragmenty", "06_uzgadnianie.Rmd"),
+cat(knitr::knit_child(file.path(root, "fragmenty", "05_uzgadnianie.Rmd"),
                      quiet=TRUE, envir=knitr::knit_global()), sep="\n")
 ```
 

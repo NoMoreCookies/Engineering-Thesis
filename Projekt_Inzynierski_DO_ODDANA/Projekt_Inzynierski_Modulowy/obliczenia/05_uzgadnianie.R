@@ -1,6 +1,6 @@
-# 06_uzgadnianie: kod obliczeniowy wyciągnięty z pełnego raportu.
+# 05_uzgadnianie: prognozy spójne oraz ich ocena.
 # Zasada: NIE rysuje i NIE generuje tabel w PDF. Wyniki zapisuje zewnętrzny runner.
-# Źródło prawdy: referencja/raport_oryginalny.Rmd.
+# Prognozy bazowe i reszty pochodzą z dopasowań przeprowadzonych w module 03.
 
 # ===== ORYGINALNY CHUNK: uzg2-konfiguracja (linia 4820) =====
 # ============================================================
@@ -211,7 +211,7 @@ macierze_wag <- function(E, S) {
   )
   stopifnot(all(vapply(W, function(x) min(eigen(x, symmetric = TRUE,
                             only.values = TRUE)$values) > 0, logical(1))))
-  list(wagi = W, ridge = ridge, n_reszt = nrow(E))
+  list(wagi = W, ridge = ridge, n_reszt = nrow(E), lambda_shrink = attr(W_shrink, "lambda"))
 }
 
 
@@ -219,17 +219,23 @@ macierze_wag <- function(E, S) {
 # ============================================================
 # PROGNOZY WEJŚCIOWE — sześć rodzin, jedna skala mld USD
 # ============================================================
-uzg2_base <- z_panelami(prognozy_bazowe) |>
-  dplyr::transmute(id_wezla, data, model = as.character(.model), prognoza = .mean)
-uzg2_bc <- prognozy_boxcox_mld |>
-  dplyr::transmute(id_wezla, data, model, prognoza)
-uzg2_jednolite <- dplyr::bind_rows(uzg2_base, uzg2_bc)
+uzg2_base <- prognozy_bazowe |>
+  select(id_wezla, data, model, prognoza)
+uzg2_bc <- bc_kandydaci |>
+  filter(bc) |>
+  transmute(id_wezla, data, model = paste0(model, "_BC"), prognoza)
+uzg2_jednolite <- bind_rows(uzg2_base, uzg2_bc)
 stopifnot(
   !anyDuplicated(uzg2_jednolite[c("id_wezla", "data", "model")]),
   nrow(uzg2_jednolite) == nrow(walidacja) * 6L,
   setequal(unique(uzg2_jednolite$model), uzg2_rodziny[1:6]),
   all(is.finite(uzg2_jednolite$prognoza))
 )
+
+# Kandydaci dla osobnego eksperymentu MIX zachowują oba warianty skali.
+nazwa_wariantu_05 <- function(model, bc) if_else(bc, paste0(model, "_BC"), model)
+uzg2_kandydaci <- bc_kandydaci |>
+  transmute(id_wezla, data, model = nazwa_wariantu_05(model, bc), prognoza)
 
 # Historyczne sumy dla udziałów H: tylko pierwotny trening.
 uzg2_suma <- uzg2_trening |>
@@ -245,32 +251,14 @@ stopifnot(all(is.finite(uzg2_hist)),
 # ============================================================
 # RESZTY JEDNOKROKOWE (mld USD) — wyłącznie dane treningowe
 # ============================================================
-# augment() zwraca .fitted w skali odpowiedzi modelu.
-uzg2_reszty_zwykle <- z_panelami(fabletools::augment(modele_bazowe)) |>
-  dplyr::transmute(
-    id_wezla, data, model = as.character(.model),
-    blad = mld_usd - .fitted
-  )
-
-# Dla Boxa-Coxa .fitted jest w skali transformowanej.
-# Odtwarzamy wartości w mld USD, tak samo dla wszystkich węzłów.
-uzg2_reszty_bc <- z_panelami(fabletools::augment(modele_boxcox)) |>
-  dplyr::left_join(
-    dplyr::select(parametry_boxcox, id_wezla, lambda, przesuniecie),
-    by = "id_wezla"
-  ) |>
-  dplyr::group_by(id_wezla, .model) |>
-  dplyr::mutate(
-    dopasowane_mld = fabletools::inv_box_cox(.fitted, dplyr::first(lambda)) -
-      dplyr::first(przesuniecie)
-  ) |>
-  dplyr::ungroup() |>
-  dplyr::left_join(uzg2_trening, by = c("id_wezla", "data")) |>
-  dplyr::transmute(
-    id_wezla, data, model = as.character(.model),
-    blad = mld_usd - dopasowane_mld
-  )
-uzg2_reszty <- dplyr::bind_rows(uzg2_reszty_zwykle, uzg2_reszty_bc)
+# Reszty z tych samych modeli, które wygenerowały używane prognozy.
+uzg2_reszty_kandydatow <- bc_reszty_kandydatow |>
+  transmute(id_wezla, data, model = nazwa_wariantu_05(model, bc), blad)
+uzg2_reszty <- bind_rows(
+  semi_join(bc_reszty_kandydatow, bc_plan, by = c("id_wezla", "model", "bc")),
+  bc_reszty_kandydatow |> filter(bc) |> mutate(model = nazwa_wariantu_05(model, bc))
+) |> select(id_wezla, data, model, blad)
+stopifnot(!anyDuplicated(uzg2_reszty[c("id_wezla", "data", "model")]))
 
 #' Przygotowuje kompletną macierz reszt jednego modelu (lub MIX).
 #' @param model Nazwa modelu bazowego.
@@ -286,7 +274,7 @@ macierz_reszt <- function(model = NULL, wybrane = NULL) {
   } else {
     stopifnot(nrow(wybrane) == nrow(uzg2_meta),
               !anyDuplicated(wybrane$id_wezla))
-    d <- dplyr::inner_join(uzg2_reszty, wybrane,
+    d <- dplyr::inner_join(uzg2_reszty_kandydatow, wybrane,
                            by = c("id_wezla", "model"))
   }
   # --- 2. Jedna obserwacja na miesiąc i węzeł --------------
@@ -310,93 +298,12 @@ macierz_reszt <- function(model = NULL, wybrane = NULL) {
 # ============================================================
 # CHRONOLOGICZNA WALIDACJA WEWNĘTRZNA — wybór per węzeł
 # ============================================================
-uzg2_daty_wew <- tail(daty_trening, h_walidacji)
-uzg2_daty_wew_tr <- head(daty_trening, -h_walidacji)
-if (length(uzg2_daty_wew_tr) < 3L * okres_sezonowy) {
-  stop("Za krótki trening wewnętrzny — potrzebne co najmniej 3 cykle roczne.")
-}
-uzg2_wew_tr <- dplyr::filter(trening, data %in% uzg2_daty_wew_tr)
-uzg2_wew_val <- dplyr::filter(trening, data %in% uzg2_daty_wew)
-
-# 1. Naive/SNaive/ETS/ARIMA na treningu wewnętrznym.
-uzg2_wew_modele <- uzg2_wew_tr |>
-  fabletools::model(
-    Naive = fable::NAIVE(mld_usd),
-    SNaive = fable::SNAIVE(mld_usd ~ lag(okres_sezonowy)),
-    ETS = fable::ETS(mld_usd),
-    ARIMA = fable::ARIMA(mld_usd, approximation = FALSE),
-    .safely = FALSE
-  )
-uzg2_wew_fc <- z_panelami(fabletools::forecast(
-  uzg2_wew_modele, new_data = dplyr::select(uzg2_wew_val, -mld_usd)
-)) |>
-  dplyr::transmute(id_wezla, data, model = as.character(.model), prognoza = .mean)
-
-# 2. Ponowne, niezależne wyznaczenie c i lambda WYŁĄCZNIE w oknie wewnętrznym.
-uzg2_wew_param <- z_panelami(uzg2_wew_tr) |>
-  dplyr::group_by(id_wezla) |>
-  dplyr::summarise(minimum = min(mld_usd), .groups = "drop") |>
-  dplyr::mutate(przesuniecie = pmax(0, minimum_boxcox - minimum))
-uzg2_wew_przes <- z_panelami(uzg2_wew_tr) |>
-  dplyr::left_join(
-    dplyr::select(uzg2_wew_param, id_wezla, przesuniecie),
-    by = "id_wezla"
-  ) |>
-  dplyr::arrange(id_wezla, data) |>
-  dplyr::mutate(przesunieta = mld_usd + przesuniecie)
-uzg2_wew_lambda <- uzg2_wew_przes |>
-  dplyr::group_by(id_wezla) |>
-  dplyr::summarise(
-    lambda = unname(feasts::guerrero(
-      przesunieta, .period = okres_sezonowy, lower = -0.9, upper = 2
-    )),
-    .groups = "drop"
-  )
-uzg2_wew_param <- dplyr::left_join(uzg2_wew_param, uzg2_wew_lambda, by = "id_wezla")
-stopifnot(all(is.finite(uzg2_wew_param$lambda)))
-uzg2_wew_bc <- uzg2_wew_przes |>
-  dplyr::left_join(dplyr::select(uzg2_wew_param, id_wezla, lambda), by = "id_wezla") |>
-  dplyr::group_by(id_wezla) |>
-  dplyr::mutate(wartosc_boxcox = fabletools::box_cox(przesunieta, dplyr::first(lambda))) |>
-  dplyr::ungroup() |>
-  dplyr::select(data, grupa, kategoria, wartosc_boxcox) |>
-  tsibble::as_tsibble(index = data, key = c(grupa, kategoria))
-uzg2_wew_modele_bc <- uzg2_wew_bc |>
-  fabletools::model(
-    ETS_BC = fable::ETS(wartosc_boxcox),
-    ARIMA_BC = fable::ARIMA(wartosc_boxcox, approximation = FALSE),
-    .safely = FALSE
-  )
-uzg2_wew_fc_bc <- z_panelami(fabletools::forecast(
-  uzg2_wew_modele_bc, new_data = dplyr::select(uzg2_wew_val, -mld_usd)
-)) |>
-  dplyr::left_join(
-    dplyr::select(uzg2_wew_param, id_wezla, lambda, przesuniecie),
-    by = "id_wezla"
-  ) |>
-  dplyr::group_by(id_wezla, .model) |>
-  dplyr::mutate(
-    prognoza = srednia_odwrocona_boxcox(
-      .mean, distributional::variance(wartosc_boxcox), dplyr::first(lambda)
-    ) - dplyr::first(przesuniecie)
-  ) |>
-  dplyr::ungroup() |>
-  dplyr::transmute(id_wezla, data, model = as.character(.model), prognoza)
-
-# 3. Wybór minimum RMSE bez dostępu do końcowej walidacji.
-uzg2_wew_prog <- dplyr::bind_rows(uzg2_wew_fc, uzg2_wew_fc_bc)
-uzg2_wew_obs <- z_panelami(uzg2_wew_val) |>
-  dplyr::select(id_wezla, data, rzeczywiste = mld_usd)
-stopifnot(!anyDuplicated(uzg2_wew_prog[c("id_wezla", "data", "model")]),
-          nrow(uzg2_wew_prog) == nrow(uzg2_wew_val) * 6L,
-          all(is.finite(uzg2_wew_prog$prognoza)))
-uzg2_wew_ocena <- uzg2_wew_prog |>
-  dplyr::left_join(uzg2_wew_obs, by = c("id_wezla", "data")) |>
-  dplyr::group_by(id_wezla, model) |>
-  dplyr::summarise(RMSE = sqrt(mean((rzeczywiste - prognoza)^2)),
-                   .groups = "drop") |>
-  dplyr::mutate(porzadek = match(model, uzg2_rodziny)) |>
-  dplyr::arrange(id_wezla, RMSE, porzadek)
+uzg2_wew_ocena <- bc_walidacja |>
+  mutate(model = nazwa_wariantu_05(model, bc)) |>
+  group_by(id_wezla, model) |>
+  summarise(RMSE = sqrt(mean(blad^2)), .groups = "drop") |>
+  mutate(porzadek = match(model, uzg2_rodziny)) |>
+  arrange(id_wezla, RMSE, porzadek)
 uzg2_wybrane <- uzg2_wew_ocena |>
   dplyr::group_by(id_wezla) |>
   dplyr::slice_head(n = 1) |>
@@ -405,7 +312,7 @@ uzg2_wybrane <- uzg2_wew_ocena |>
 stopifnot(nrow(uzg2_wybrane) == 10L, !anyDuplicated(uzg2_wybrane$id_wezla))
 
 # 4. Z pełnego treningu wykorzystujemy już dopasowane modele.
-uzg2_mix <- uzg2_jednolite |>
+uzg2_mix <- uzg2_kandydaci |>
   dplyr::inner_join(dplyr::select(uzg2_wybrane, id_wezla, model),
                     by = c("id_wezla", "model")) |>
   dplyr::mutate(model = "MIX")
@@ -429,7 +336,8 @@ for (rodzina in uzg2_rodziny) {
   uzg2_wagi[[rodzina]] <- wynik$wagi
   uzg2_diagnostyka_wag[[rodzina]] <- tibble::tibble(
     Rodzina = rodzina, `Liczba reszt` = wynik$n_reszt,
-    `Ridge Sample` = wynik$ridge
+    `Ridge Sample` = wynik$ridge,
+    `Lambda Shrink` = wynik$lambda_shrink
   )
 }
 uzg2_diagnostyka_wag <- dplyr::bind_rows(uzg2_diagnostyka_wag)
@@ -491,7 +399,7 @@ stopifnot(all(uzg2_kontrola$spojne[uzg2_kontrola$metoda != "BASE"]))
 # ============================================================
 uzg2_miary <- uzg2_prognozy |>
   dplyr::left_join(uzg2_walidacja, by = c("id_wezla", "data")) |>
-  dplyr::left_join(mianowniki_boxcox, by = "id_wezla") |>
+  dplyr::left_join(mianowniki_bazowe, by = "id_wezla") |>
   dplyr::mutate(blad = mld_usd - prognoza) |>
   dplyr::group_by(id_wezla, rodzina, metoda) |>
   dplyr::summarise(
@@ -528,6 +436,90 @@ uzg2_miary_wezel <- uzg2_miary |>
   dplyr::select(id_wezla, wezel, rodzina, metoda, MAE, RMSE, MASE, RMSSE)
 
 
+# WLS-Struct pozostaje dostępny dla obliczeń rolling-origin.
+metody_05 <- c("BASE", "BU", "TD-H", "TD-P", "MO-H", "MO-P",
+               "OLS", "WLS-Var", "MinT-Sample", "MinT-Shrink")
+miary_05 <- uzg2_miary |>
+  filter(rodzina %in% modele_04, metoda %in% metody_05) |>
+  rename(model = rodzina)
+
+# Kontrolujemy zachowanie punktu startowego każdej metody oraz wspólną bazę.
+prognozy_05 <- uzg2_prognozy |>
+  filter(rodzina %in% modele_04, metoda %in% metody_05) |>
+  rename(model = rodzina) |>
+  left_join(select(prognozy_bazowe, id_wezla, model, data, bazowa = prognoza),
+            by = c("id_wezla", "model", "data")) |>
+  left_join(select(uzg2_meta, id_wezla, poziom), by = "id_wezla")
+kotwice_05 <- prognozy_05 |>
+  filter(metoda == "BASE" | (metoda == "BU" & poziom == "Kategorie") |
+           (metoda %in% c("TD-H", "TD-P") & poziom == "Ogółem") |
+           (metoda %in% c("MO-H", "MO-P") & poziom == "Grupy"))
+stopifnot(nrow(prognozy_05) == nrow(prognozy_bazowe) * length(metody_05),
+          all(is.finite(prognozy_05$bazowa)),
+          all(abs(kotwice_05$prognoza - kotwice_05$bazowa) < 1e-8))
+
+baza_05 <- bledy_bazowe |> select(id_wezla, model, MASE_baza = MASE)
+zmiany_05 <- miary_05 |>
+  left_join(baza_05, by = c("id_wezla", "model")) |>
+  mutate(zmiana = MASE - MASE_baza)
+stopifnot(all(is.finite(zmiany_05$zmiana)),
+          all(abs(zmiany_05$zmiana[zmiany_05$metoda == "BASE"]) < 1e-10))
+
+# Równość oceniamy na całej ścieżce prognozy w mld USD.
+# Zbieżność MASE może też wystąpić przy różnych prognozach.
+tolerancja_prognoz_05 <- 1e-8
+tolerancja_mase_05 <- 1e-10
+miesieczne_zmiany_05 <- prognozy_05 |>
+  filter(metoda != "BASE") |>
+  left_join(uzg2_walidacja, by = c("id_wezla", "data")) |>
+  left_join(select(mianowniki_bazowe, id_wezla, mianownik_mase), by = "id_wezla") |>
+  mutate(
+    korekta = prognoza - bazowa,
+    zmiana_bledu = (abs(prognoza - mld_usd) - abs(bazowa - mld_usd)) / mianownik_mase
+  )
+
+porownania_05 <- miesieczne_zmiany_05 |>
+  group_by(metoda, model, id_wezla) |>
+  summarise(
+    liczba_miesiecy = n(),
+    zmieniona_prognoza = any(abs(korekta) > tolerancja_prognoz_05),
+    zmiana_z_miesiecy = mean(zmiana_bledu),
+    .groups = "drop"
+  ) |>
+  inner_join(zmiany_05, by = c("metoda", "model", "id_wezla")) |>
+  mutate(ocena = case_when(
+    !zmieniona_prognoza ~ "Prognoza bez zmian",
+    zmiana < -tolerancja_mase_05 ~ "Poprawa",
+    zmiana > tolerancja_mase_05 ~ "Pogorszenie",
+    TRUE ~ "Remis MASE"
+  ))
+stopifnot(
+  nrow(porownania_05) == (length(metody_05) - 1L) * length(modele_04) * nrow(wezly),
+  all(porownania_05$liczba_miesiecy == length(daty_walidacji)),
+  all(is.finite(miesieczne_zmiany_05$zmiana_bledu)),
+  all(abs(porownania_05$zmiana_z_miesiecy - porownania_05$zmiana) < tolerancja_mase_05),
+  all(abs(porownania_05$zmiana[!porownania_05$zmieniona_prognoza]) < tolerancja_mase_05)
+)
+
+srednie_05 <- miary_05 |>
+  group_by(model, metoda) |>
+  group_modify(~ srednie_mase_hierarchii(.x)) |>
+  ungroup() |>
+  left_join(rename(srednie_bazowe, bazowa_wezly = MASE_wezly,
+                   bazowa_poziomy = MASE_poziomy), by = "model") |>
+  mutate(zmiana_wezly = MASE_wezly - bazowa_wezly,
+         zmiana_poziomy = MASE_poziomy - bazowa_poziomy)
+poziomy_05 <- miary_05 |>
+  group_by(model, metoda, poziom) |>
+  summarise(MASE = mean(MASE), .groups = "drop") |>
+  left_join(
+    bledy_bazowe |> group_by(model, poziom) |>
+      summarise(MASE_baza = mean(MASE), .groups = "drop") |>
+      mutate(poziom = as.character(poziom)),
+    by = c("model", "poziom")
+  ) |>
+  mutate(zmiana = MASE - MASE_baza)
+
 # ===== ORYGINALNY CHUNK: uzg2-funkcja-wykres (linia 5483) =====
 # ============================================================
 # wykres_uzgodnien() — wspólny styl ggplot dla metod uzgadniania
@@ -559,11 +551,12 @@ wykres_uzgodnien <- function(rodzina, metody, ids) {
                   wezel = factor(wezel, levels = uzg2_meta$wezel))
   # --- 3. Rysunek -------------------------------------------
   barwy <- c("BASE" = "#25374A", "BU" = "#007A60",
-             "TD-P" = "#D97724", "MO-P" = "#85388F",
+             "TD-H" = "#B35B00", "TD-P" = "#D97724",
+             "MO-H" = "#0067A5", "MO-P" = "#85388F",
              "OLS" = "#0067A5", "WLS-Var" = "#B35B00",
              "MinT-Shrink" = "#8C2D19")
-  typy <- c("BASE" = "solid", "BU" = "dashed", "TD-P" = "dotdash",
-            "MO-P" = "longdash", "OLS" = "twodash", "WLS-Var" = "dotted",
+  typy <- c("BASE" = "solid", "BU" = "dashed", "TD-H" = "longdash",
+            "TD-P" = "dotdash", "MO-H" = "dashed", "MO-P" = "longdash", "OLS" = "twodash", "WLS-Var" = "dotted",
             "MinT-Shrink" = "solid")
   ggplot2::ggplot(d, ggplot2::aes(x = miesiac, y = prognoza,
                                   colour = metoda, linetype = metoda)) +

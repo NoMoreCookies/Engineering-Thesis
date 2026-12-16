@@ -1,0 +1,277 @@
+```{r wczytaj-05-uzgadnianie, include=FALSE}
+projekt_wczytaj_etap("05_uzgadnianie", envir = knitr::knit_global())
+fmt05 <- function(x) liczba(x, 3)
+zmodyfikowane_05 <- filter(porownania_05, zmieniona_prognoza)
+
+# Zachowujemy styl tabel projektu przy komórkach zawierających dwa wyniki.
+tabela_zmian_05 <- function(dane, podpis, zrodlo, pierwsza_kolumna) {
+  tab <- dane |>
+    select(Etykieta, model, wynik) |>
+    tidyr::pivot_wider(names_from = model, values_from = wynik, values_fill = "") |>
+    select(Etykieta, any_of(modele_04))
+  znak <- dane |>
+    select(Etykieta, model, poprawa) |>
+    tidyr::pivot_wider(names_from = model, values_from = poprawa, values_fill = FALSE)
+  stopifnot(identical(tab$Etykieta, znak$Etykieta))
+  tabela <- tabela_praca(tab, podpis, nazwy_kolumn = c(pierwsza_kolumna, names(tab)[-1]),
+                         rozmiar_czcionki = 9, zrodlo = zrodlo)
+  for (j in seq_along(tab)[-1]) {
+    pogrubienie <- znak[[names(tab)[j]]]
+    if (any(pogrubienie)) tabela <- kableExtra::column_spec(tabela, j, bold = pogrubienie)
+  }
+  tabela
+}
+
+wyniki_metody_05 <- function(wariant) {
+  d <- filter(zmodyfikowane_05, metoda == wariant) |>
+    arrange(id_wezla, match(model, modele_04)) |>
+    transmute(Etykieta = wezel, model,
+              wynik = paste(fmt05(MASE_baza), "→", fmt05(MASE)),
+              poprawa = ocena == "Poprawa")
+  tabela_zmian_05(d,
+    paste(nazwa_metody_05(wariant), "- MASE przed i po uzgodnieniu"),
+    "Opracowanie własne.", "Szereg")
+}
+
+bilans_metody_05 <- function(wariant) {
+  d <- filter(zmodyfikowane_05, metoda == wariant)
+  bilans <- sprintf("Metoda zmieniła %d z %d par szereg–model. Spośród nich MASE spadł w %d, a wzrósł w %d.",
+                    nrow(d), nrow(wezly) * length(modele_04),
+                    sum(d$ocena == "Poprawa"), sum(d$ocena == "Pogorszenie"))
+  if (any(d$ocena == "Remis MASE")) {
+    bilans <- paste(bilans, sprintf("MASE pozostał na tym samym poziomie w %d z tych par.",
+                                    sum(d$ocena == "Remis MASE")))
+  }
+  bilans
+}
+
+wykres_zmian_bledu_05 <- function(wariant) {
+  d <- filter(zmodyfikowane_05, metoda == wariant)
+  przypadki <- bind_rows(
+    slice_min(filter(d, ocena == "Poprawa"), zmiana, n = 1, with_ties = FALSE),
+    slice_max(filter(d, ocena == "Pogorszenie"), zmiana, n = 1, with_ties = FALSE)
+  )
+  if (!nrow(przypadki)) przypadki <- slice_head(d, n = 1)
+  przypadki <- przypadki |>
+    transmute(metoda, model, id_wezla, panel = paste(model, wezel, sep = " · ")) |>
+    mutate(panel = factor(panel, levels = unique(panel)))
+  miesieczne_zmiany_05 |>
+    inner_join(przypadki, by = c("metoda", "model", "id_wezla")) |>
+    mutate(kierunek = if_else(zmiana_bledu < 0, "Spadek błędu", "Wzrost błędu")) |>
+    ggplot(aes(as.Date(data), zmiana_bledu, fill = kierunek)) +
+    geom_hline(yintercept = 0, colour = wyglad$kolory$granica, linewidth = 0.4) +
+    geom_col(width = 22) +
+    facet_wrap(vars(panel), nrow = 1, scales = "free_y",
+               labeller = label_wrap_gen(width = wyglad$wykres$zawijanie_etykiet)) +
+    scale_fill_manual(values = c("Spadek błędu" = paleta[3], "Wzrost błędu" = paleta[2])) +
+    scale_x_date(date_breaks = "3 months", date_labels = "%m.%y") +
+    scale_y_continuous(labels = scales::label_number(decimal.mark = ",")) +
+    labs(x = NULL, y = "Zmiana błędu skalowanego", fill = NULL) +
+    motyw_szeregow + theme(axis.text.x = element_text(size = 8))
+}
+
+kontrola_05 <- uzg2_kontrola |> filter(rodzina %in% modele_04, metoda != "BASE", metoda %in% metody_05)
+bez_awarii_05 <- sum(kontrola_05$awaryjne) == 0L
+zmienione_zestawy_05 <- srednie_05 |>
+  semi_join(distinct(zmodyfikowane_05, metoda, model), by = c("metoda", "model"))
+naj_wezly_05 <- srednie_05 |> filter(metoda != "BASE") |> slice_min(MASE_wezly)
+naj_poziomy_05 <- srednie_05 |> filter(metoda != "BASE") |> slice_min(MASE_poziomy)
+nazwy_metod_05 <- c("WLS-Var" = "WLS", "MinT-Sample" = "MinT", "MinT-Shrink" = "MinT Shrink")
+nazwa_metody_05 <- function(metody) coalesce(unname(nazwy_metod_05[metody]), metody)
+nazwy_05 <- function(x) paste(paste(x$model, nazwa_metody_05(x$metoda), sep = " + "), collapse = " oraz ")
+nizsze_srednie_05 <- function(zmienna) {
+  zmienione_zestawy_05 |> filter(.data[[zmienna]] < -tolerancja_mase_05)
+}
+wagi_raport_05 <- uzg2_diagnostyka_wag |>
+  filter(Rodzina %in% c("ETS", "ARIMA")) |>
+  arrange(match(Rodzina, c("ETS", "ARIMA")))
+```
+
+\clearpage
+
+# Uzgadnianie prognoz hierarchicznych
+
+Sprawdzamy, jak uzgadnianie zmienia dokładność prognoz Naive, SNaive, ETS i ARIMA. Dla każdej metody kontrolujemy sumowanie prognoz w hierarchii. MASE przed i po uzgodnieniu liczymy na tych samych obserwacjach walidacyjnych.
+
+Tabele pokazują tylko zmienione prognozy. Pogrubienie oznacza poprawę, a pusta komórka brak zmiany prognozy. Wykresy pokazują największą poprawę i największe pogorszenie w danej metodzie. Średnia z miesięcznych zmian błędu na wykresie odpowiada zmianie MASE.
+
+## Bottom-Up (BU)
+
+BU sumuje prognozy kategorii do prognoz grup, a następnie do dochodów ogółem. **Pomijamy kategorie oraz całe prognozy Naive i SNaive.** Kategorie są punktem wyjścia metody. Oba modele naiwne korzystają w każdym kroku z tego samego historycznego miesiąca dla wszystkich węzłów, więc ich prognozy już się sumują.
+
+```{r tabela-bu-05}
+wyniki_metody_05("BU")
+```
+
+**`r bilans_metody_05("BU")`** Dla ETS w Grupie 1 MASE spada z 0,623 do 0,608. Największa strata występuje w Grupie 2 dla ARIMA, gdzie MASE rośnie z 1,575 do 2,753. Sumowanie prognoz kategorii przesuwa prognozę Grupy 2 w górę w całym roku, co zwiększa błąd w większości miesięcy.
+
+```{r wykres-bu-05, fig.height=2.2, fig.cap="BU. Miesięczne zmiany błędów. Osie pionowe mają różne skale."}
+wykres_zmian_bledu_05("BU")
+```
+
+\clearpage
+
+## Top-Down z udziałami historycznymi (TD-H)
+
+TD-H zaczyna od prognozy dochodów ogółem i dzieli ją między obie grupy. Tak otrzymaną prognozę każdej grupy rozdziela następnie między jej kategorie. Na obu etapach udział składnika oblicza się jako jego sumę wpływów podzieloną przez sumę wpływów wszystkich składników danego węzła w okresie treningowym. Udziały są stałe w całym horyzoncie.
+
+**Pomijamy dochody ogółem**, ponieważ stanowią punkt wyjścia metody. Uwzględniamy Naive i SNaive na niższych poziomach. Stałe udziały historyczne zmieniają strukturę wpływów także wtedy, gdy wejściowe prognozy już się sumują.
+
+```{r tabela-td-h-05}
+wyniki_metody_05("TD-H")
+```
+
+**`r bilans_metody_05("TD-H")`** W ARIMA MASE dla ceł spada z 12,789 do 6,736, ale dla ubezpieczeń i emerytur rośnie z 0,522 do 4,345. Stały podział może ograniczyć przeszacowanie jednej kategorii kosztem zwiększenia błędu w innej kategorii tej samej grupy.
+
+```{r wykres-td-h-05, fig.height=2.4, fig.cap="TD-H. Miesięczne zmiany błędu w dwóch szeregach ARIMA. Osie pionowe mają różne skale."}
+wykres_zmian_bledu_05("TD-H")
+```
+
+\clearpage
+
+## Top-Down z udziałami prognozowanymi (TD-P)
+
+TD-P również rozpoczyna od dochodów ogółem. Rozdziela je między grupy według proporcji ich bazowych prognoz w danym miesiącu, a potem stosuje tę samą zasadę do kategorii w każdej grupie. Dzięki temu udziały odzwierciedlają miesięczne różnice przewidywane przez modele bazowe.
+
+**Pomijamy dochody ogółem oraz całe prognozy Naive i SNaive.** Dla modeli naiwnych suma prognoz dzieci już równa się prognozie rodzica. Przemnożenie tej sumy przez udział dziecka odtwarza jego prognozę bazową na każdym poziomie.
+
+```{r tabela-td-p-05}
+wyniki_metody_05("TD-P")
+```
+
+**`r bilans_metody_05("TD-P")`** Dla ARIMA prognoza ogółem zachowuje MASE 0,472, a średni MASE spada zarówno w grupach, jak i kategoriach. Dla ETS przewaga w części węzłów nie wystarcza do obniżenia średniego MASE. Na przykład w Grupie 2 błąd rośnie z 1,598 do 1,751.
+
+```{r wykres-td-p-05, fig.height=2.4, fig.cap="TD-P. Miesięczne zmiany błędu w dwóch szeregach ARIMA. Osie pionowe mają różne skale."}
+wykres_zmian_bledu_05("TD-P")
+```
+
+\clearpage
+
+## Middle-Out z udziałami historycznymi (MO-H)
+
+MO-H zaczyna od obu prognoz grup. Sumuje je, aby uzyskać prognozę ogółem, a w obrębie każdej grupy rozdziela jej prognozę między kategorie. Rozdział opiera się na stałych udziałach historycznych kategorii w danej grupie, obliczonych ze zbioru treningowego.
+
+**Pomijamy grupy dla wszystkich modeli.** Dla Naive i SNaive pomijamy także ogółem, ponieważ suma ich prognoz grup już odtwarza prognozę agregatu. Kategorie dla obu modeli pozostają w analizie, ponieważ podział według historii zmienia proporcje w grupach.
+
+```{r tabela-mo-h-05}
+wyniki_metody_05("MO-H")
+```
+
+**`r bilans_metody_05("MO-H")`** Dla ARIMA największy spadek błędu ponownie dotyczy ceł. Jednocześnie dla ETS MASE ubezpieczeń i emerytur wzrasta z 0,473 do 2,752. Zachowanie prognozy grupy utrzymuje jej własny przebieg sezonowy, ale stałe proporcje mogą osłabić trafność prognoz jej składników.
+
+```{r wykres-mo-h-05, fig.height=2.4, fig.cap="MO-H. Miesięczne zmiany błędu dla ceł w ARIMA oraz ubezpieczeń i emerytur w ETS. Osie pionowe mają różne skale."}
+wykres_zmian_bledu_05("MO-H")
+```
+
+\clearpage
+
+## Middle-Out z udziałami prognozowanymi (MO-P)
+
+MO-P zachowuje prognozy grup i wyznacza ogółem jako ich sumę, tak samo jak MO-H. Prognozę każdej grupy rozdziela jednak według bazowych prognoz kategorii z danego miesiąca. Różnice względem MO-H pojawiają się wyłącznie w kategoriach.
+
+**Pomijamy grupy dla wszystkich modeli oraz całe prognozy Naive i SNaive.** W obu modelach naiwnych kategorie już sumują się do grup. Podział według ich prognozowanych udziałów odtwarza więc wartości bazowe, a suma grup odtwarza prognozę ogółem.
+
+```{r tabela-mo-p-05}
+wyniki_metody_05("MO-P")
+```
+
+**`r bilans_metody_05("MO-P")`** Średni MASE kategorii w ARIMA spada z 2,504 do 2,402, mimo niewielkiego wzrostu błędu ogółem z 0,472 do 0,479. Ocena tej metody na podstawie samego agregatu pominęłaby poprawę na poziomie kategorii.
+
+```{r wykres-mo-p-05, fig.height=2.4, fig.cap="MO-P. Miesięczne zmiany błędu w dwóch szeregach ARIMA. Osie pionowe mają różne skale."}
+wykres_zmian_bledu_05("MO-P")
+```
+
+
+
+\clearpage
+
+## Uzgadnianie metodą OLS
+
+W metodzie OLS (*ordinary least squares*) wybieramy spójny wektor prognoz, który minimalizuje sumę kwadratów odchyleń od prognoz bazowych. Wszystkie odchylenia mają taką samą wagę. OLS może więc przenosić dużą korektę kwotową z agregatu do kategorii o znacznie mniejszych typowych wpływach. [Hyndman i Athanasopoulos, *Forecasting: Principles and Practice*, rozdz. 11.3](https://otexts.com/fpptr/reconciliation.html).
+
+**Pomijamy Naive i SNaive również w kolejnych trzech metodach.** Spójne prognozy już spełniają ograniczenia, więc najlepsza możliwa korekta wynosi zero.
+
+```{r tabela-ols-05}
+wyniki_metody_05("OLS")
+```
+
+**`r bilans_metody_05("OLS")`** W ARIMA MASE dochodów ogółem spada z 0,472 do 0,470, lecz w podatkach od spadków i darowizn rośnie z 1,213 do 9,126. Poprawa agregatu jest niewielka wobec straty w tej kategorii.
+
+```{r wykres-ols-05, fig.height=2.2, fig.cap="Miesięczne zmiany błędów w parach o największym spadku i wzroście MASE. Osie pionowe mają różne skale."}
+wykres_zmian_bledu_05("OLS")
+```
+
+
+\clearpage
+
+## Uzgadnianie metodą WLS
+
+WLS (*weighted least squares*) minimalizuje ważoną sumę kwadratów odchyleń od bazy. Waga szeregu jest odwrotnością wariancji jego reszt jednokrokowych z treningu. Węzły o większej wariancji mogą przyjąć większe korekty. Macierz kowariancji w tym wariancie jest diagonalna, więc wagi nie uwzględniają zależności między resztami różnych szeregów. [Hyndman i Athanasopoulos, *Forecasting: Principles and Practice*, rozdz. 11.3](https://otexts.com/fpptr/reconciliation.html).
+
+```{r tabela-wls-05}
+wyniki_metody_05("WLS-Var")
+```
+
+**`r bilans_metody_05("WLS-Var")`** WLS poprawia najwięcej pojedynczych par szereg–model spośród badanych metod. W ARIMA obniża MASE podatków od osób fizycznych do 0,416, ale podnosi błąd Grupy 2 do 2,038. W ETS średni MASE po węzłach spada z 1,490 do 1,483, a przy równych wagach poziomów rośnie z 1,154 do 1,158.
+
+```{r wykres-wls-05, fig.height=2.2, fig.cap="Miesięczne zmiany błędów w parach o największym spadku i wzroście MASE. Osie pionowe mają różne skale."}
+wykres_zmian_bledu_05("WLS-Var")
+```
+
+
+\clearpage
+
+## Uzgadnianie metodą MinT
+
+MinT (*minimum trace*) minimalizuje sumę wariancji błędów uzgodnionych prognoz przy założeniu nieobciążoności prognoz bazowych. W tym wariancie używamy empirycznej macierzy kowariancji reszt jednokrokowych z treningu, więc uwzględniamy także współzależności między węzłami. Dla ETS i ARIMA macierze były odwracalne i nie wymagały korekty diagonalnej zastosowanej do macierzy bliskich osobliwości. [Wickramasuriya, Athanasopoulos i Hyndman (2019)](https://doi.org/10.1080/01621459.2018.1448825).
+
+```{r tabela-mint-05}
+wyniki_metody_05("MinT-Sample")
+```
+
+**`r bilans_metody_05("MinT-Sample")`** Największa poprawa dotyczy pozostałych dochodów w ARIMA (0,740 → 0,558). W tym samym modelu MASE ubezpieczeń i emerytur rośnie z 0,522 do 1,374. ETS z MinT osiąga najlepszą średnią po węzłach wśród prognoz uzgodnionych (1,482).
+
+```{r wykres-mint-05, fig.height=2.2, fig.cap="Miesięczne zmiany błędów w parach o największym spadku i wzroście MASE. Osie pionowe mają różne skale."}
+wykres_zmian_bledu_05("MinT-Sample")
+```
+
+
+\clearpage
+
+## Uzgadnianie metodą MinT Shrink
+
+MinT Shrink używa tej samej reguły uzgadniania co MinT, lecz stabilizuje oszacowanie kowariancji. Funkcja `corpcor::cov.shrink()` zachowuje empiryczne wariancje (`lambda.var = 0`) i zmniejsza korelacje reszt w kierunku zera. Siłę kurczenia wyznaczono z danych treningowych. Wynosi ona `r liczba(wagi_raport_05[["Lambda Shrink"]][wagi_raport_05$Rodzina == "ETS"], 3)` dla ETS oraz `r liczba(wagi_raport_05[["Lambda Shrink"]][wagi_raport_05$Rodzina == "ARIMA"], 3)` dla ARIMA. [Dokumentacja estymatora w pakiecie corpcor](https://search.r-project.org/CRAN/refmans/corpcor/html/cov.shrink.html).
+
+```{r tabela-mint-shrink-05}
+wyniki_metody_05("MinT-Shrink")
+```
+
+**`r bilans_metody_05("MinT-Shrink")`** W ARIMA kurczenie obniża średni MASE po węzłach względem empirycznego MinT z 2,176 do 2,043, przy bazowym wyniku 2,004. Największą poprawę względem bazy daje w podatkach od osób fizycznych (0,697 → 0,446). W ETS średnia po węzłach wynosi 1,487 wobec 1,482 dla MinT.
+
+```{r wykres-mint-shrink-05, fig.height=2.2, fig.cap="Miesięczne zmiany błędów w parach o największym spadku i wzroście MASE. Osie pionowe mają różne skale."}
+wykres_zmian_bledu_05("MinT-Shrink")
+```
+
+\clearpage
+
+## Porównanie całej hierarchii
+
+Dla każdej metody porównujemy z bazą średni MASE obliczony na dwa sposoby. Pierwsza wartość daje równą wagę każdemu węzłowi. Druga daje po jednej trzeciej wagi ogółem, grupom i kategoriom. Obie średnie obejmują całą hierarchię. Węzły z niezmienioną prognozą wnoszą do zmiany średniej zero.
+
+```{r tabela-zmian-srednich-05}
+srednie_do_tabeli_05 <- zmienione_zestawy_05 |>
+  arrange(match(metoda, metody_05), match(model, modele_04)) |>
+  transmute(Etykieta = nazwa_metody_05(metoda), model,
+            wynik = paste(fmt05(zmiana_wezly), fmt05(zmiana_poziomy), sep = " / "),
+            poprawa = zmiana_wezly < -tolerancja_mase_05 & zmiana_poziomy < -tolerancja_mase_05)
+tabela_zmian_05(srednie_do_tabeli_05,
+  "Zmiana średniego MASE względem bazy (węzły / poziomy)",
+  paste("Opracowanie własne. Spadek błędu ma znak ujemny. Pogrubiono poprawę według obu średnich.",
+        "Puste komórki oznaczają brak zmiany prognozy w całej hierarchii."), "Metoda")
+```
+
+**Poprawa względem bazy.** Przy obu sposobach ważenia MASE spada dla Naive po TD-H oraz dla ARIMA po TD-P i MO-P. Dla ETS warianty WLS, MinT i MinT Shrink obniżają średnią po węzłach, a przy równych wagach poziomów podnoszą ją względem bazy.
+
+**Najtrafniejsze prognozy spójne.** Przy równych wagach węzłów najniższy MASE wśród prognoz uzgodnionych osiąga `r nazwy_05(naj_wezly_05)` (`r fmt05(min(naj_wezly_05$MASE_wezly))`), a przy równych wagach poziomów `r nazwy_05(naj_poziomy_05)` (`r fmt05(min(naj_poziomy_05$MASE_poziomy))`). Bazowy ETS osiąga odpowiednio 1,490 i 1,154. Wybór najlepszego wariantu uzgodnionego zależy zatem od wagi przypisanej poszczególnym poziomom.
+
+**Spójność.** We wszystkich `r nrow(kontrola_05)` porównaniach miesięcznych uzgodnione prognozy zachowały sumy hierarchii. `r if (bez_awarii_05) "Warianty P korzystały z udziałów prognozowanych we wszystkich rozdziałach." else paste("Warianty P w",sum(kontrola_05$awaryjne),"rozdziałach wykorzystały udziały historyczne, ponieważ suma prognoz składników była bliska zeru.")`

@@ -13,8 +13,9 @@ rozpoznaj <- function(x) {
   if (x == "wszystkie") return(projekt_etapy)
   if (grepl("^[0-9]+$", x)) {
     nr <- as.integer(x)
-    if (!is.na(nr) && nr >= 1L && nr <= length(projekt_etapy)) {
-      return(projekt_etapy[nr])
+    if (!is.na(nr)) {
+      etap <- projekt_etapy[startsWith(projekt_etapy, sprintf("%02d_", nr))]
+      if (length(etap) == 1L) return(etap)
     }
   }
   if (x %in% projekt_etapy) return(x)

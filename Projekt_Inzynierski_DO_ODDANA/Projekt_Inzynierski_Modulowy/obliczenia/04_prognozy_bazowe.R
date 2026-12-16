@@ -1,64 +1,21 @@
-# 04_prognozy_bazowe: kod obliczeniowy wyciągnięty z pełnego raportu.
-# Zasada: NIE rysuje i NIE generuje tabel w PDF. Wyniki zapisuje zewnętrzny runner.
-# Źródło prawdy: referencja/raport_oryginalny.Rmd.
+# Ocena czterech prognoz z modułu 03. Ten etap nie dopasowuje modeli.
+modele_04 <- c("Naive", "SNaive", "ETS", "ARIMA")
+prognozy_bazowe <- bc_prognozy_finalne |>
+  select(id_wezla, wezel, poziom, data, model, bc, prognoza)
 
-# ===== ORYGINALNY CHUNK: modele-i-prognozy (linia 4157) =====
-# MODELE I PROGNOZY | dopasowujemy Naive, SNaive, ETS i ARIMA
-# oddzielnie do każdego węzła w danych treningowych.
-# `forecast` liczy prognozy na daty walidacyjne; walidacja sprawdza
-# kompletność i skończoność otrzymanych prognoz punktowych.
-# Modele i prognozy powstają tu, a będą narysowane później.
+# Średnie MASE do porównań w modułach 04 i 06.
+# Każdy przekazany zestaw zawiera po jednym błędzie dla każdego węzła.
+srednie_mase_hierarchii <- function(miary) {
+  stopifnot(nrow(miary) == nrow(wezly),
+            setequal(miary$id_wezla, wezly$id_wezla),
+            all(is.finite(miary$MASE)),
+            !anyNA(miary$poziom))
+  srednie_poziomow <- tapply(miary$MASE, as.character(miary$poziom), mean)
+  stopifnot(setequal(names(srednie_poziomow), c("Ogółem", "Grupy", "Kategorie")))
+  tibble(MASE_wezly = mean(miary$MASE), MASE_poziomy = mean(srednie_poziomow))
+}
 
-modele_bazowe <- trening |>
-  model(
-    Naive = NAIVE(mld_usd),
-    SNaive = SNAIVE(mld_usd ~ lag(okres_sezonowy)),
-    ETS = ETS(mld_usd),
-    ARIMA = ARIMA(mld_usd, approximation = FALSE),
-    .safely = FALSE
-  )
-
-# Prognoza otrzymuje klucze i daty walidacji. Kwoty są używane na wykresie.
-prognozy_bazowe <- forecast(modele_bazowe, new_data = select(walidacja, -mld_usd))
-stopifnot(
-  "Prognozy muszą pokrywać wszystkie miesiące i węzły dla każdego modelu." =
-    nrow(prognozy_bazowe) == nrow(walidacja) * length(mable_vars(modele_bazowe)) &&
-    all(is.finite(prognozy_bazowe$.mean))
-)
-
-
-# ===== ORYGINALNY CHUNK: prognozy-wykres-dane (linia 4186) =====
-# DANE WYKRESU PROGNOZ | ograniczamy historię do ostatnich
-# `wyglad$historia_prognoz` miesięcy treningowych i walidacji,
-# dołączamy etykiety węzłów do obserwacji i prognoz.
-
-od_kiedy <- max(daty_trening) - (wyglad$historia_prognoz - 1L)
-obserwacje <- dane_ts |> filter(data >= od_kiedy) |> z_panelami()
-prognozy <- z_panelami(prognozy_bazowe)
-
-
-# ===== ORYGINALNY CHUNK: komentarz-prognoz-dane (linia 4234) =====
-# PORÓWNANIE SZCZYTÓW | identyfikujemy największe wartości obserwacji
-# w walidacji i miesiące najwyższej prognozy w każdym modelu.
-
-obserwowane_szczyty <- z_panelami(walidacja) |>
-  filter(id_wezla %in% wezly_omawiane$id_wezla) |>
-  group_by(id_wezla) |>
-  filter(mld_usd == max(mld_usd)) |>
-  select(id_wezla, data, wezel, mld_usd) |>
-  ungroup()
-
-szczyty_prognoz <- prognozy |>
-  filter(id_wezla %in% wezly_omawiane$id_wezla) |>
-  group_by(id_wezla, .model) |>
-  filter(.mean == max(.mean), n_distinct(.mean) > 1L) |>
-  ungroup()
-
-
-# OCENA PROGNOZ BAZOWYCH | wszystkie modele na tej samej walidacji.
-# Mianowniki miar skalowanych pochodzą wyłącznie z treningu,
-# z sezonowych różnic w skali oryginalnej (jak w module Boxa-Coxa).
-mianowniki_bazowe <- z_panelami(trening) |>
+mianowniki_bazowe <- z_panelami(bc_trening) |>
   arrange(id_wezla, data) |>
   group_by(id_wezla) |>
   mutate(roznica_sezonowa = mld_usd - lag(mld_usd, n = okres_sezonowy)) |>
@@ -76,8 +33,7 @@ stopifnot(
     all(mianowniki_bazowe$mianownik_rmsse > 0)
 )
 
-ocena_prognoz_bazowych <- prognozy |>
-  transmute(id_wezla, wezel, data, model = as.character(.model), prognoza = .mean) |>
+ocena_prognoz_bazowych <- prognozy_bazowe |>
   left_join(
     z_panelami(walidacja) |>
       select(id_wezla, data, rzeczywiste = mld_usd),
@@ -88,7 +44,9 @@ ocena_prognoz_bazowych <- prognozy |>
 
 stopifnot(
   "Ocena wymaga jednej prognozy każdego modelu na miesiąc i węzeł walidacji." =
-    nrow(ocena_prognoz_bazowych) == nrow(walidacja) * 4L &&
+    nrow(ocena_prognoz_bazowych) == nrow(walidacja) * length(modele_04) &&
+    setequal(ocena_prognoz_bazowych$model, modele_04) &&
+    setequal(ocena_prognoz_bazowych$data, daty_walidacji) &&
     all(is.finite(ocena_prognoz_bazowych$blad)) &&
     nrow(ocena_prognoz_bazowych |>
       count(id_wezla, data, model) |>
@@ -96,7 +54,7 @@ stopifnot(
 )
 
 bledy_bazowe <- ocena_prognoz_bazowych |>
-  group_by(id_wezla, wezel, model) |>
+  group_by(id_wezla, wezel, poziom, model) |>
   summarise(
     MAE = mean(abs(blad)),
     RMSE = sqrt(mean(blad^2)),
@@ -104,7 +62,7 @@ bledy_bazowe <- ocena_prognoz_bazowych |>
     RMSSE = sqrt(mean(blad^2) / first(mianownik_rmsse)),
     .groups = "drop"
   ) |>
-  arrange(id_wezla, match(model, c("Naive", "SNaive", "ETS", "ARIMA")))
+  arrange(id_wezla, match(model, modele_04))
 
 stopifnot(
   "Oczekiwano czterech zestawów skończonych miar dla każdego węzła." =
@@ -112,5 +70,7 @@ stopifnot(
     all(is.finite(as.matrix(select(bledy_bazowe, MAE, RMSE, MASE, RMSSE))))
 )
 
-bledy_bazowe_tabela <- bledy_bazowe |>
-  transmute(Szereg = wezel, Model = model, MAE, RMSE, MASE, RMSSE)
+srednie_bazowe <- bledy_bazowe |>
+  group_by(model) |>
+  group_modify(~ srednie_mase_hierarchii(.x)) |>
+  ungroup()

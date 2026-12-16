@@ -2,6 +2,28 @@
 # Zasada: NIE rysuje i NIE generuje tabel w PDF. Wyniki zapisuje zewnętrzny runner.
 # Źródło prawdy: referencja/raport_oryginalny.Rmd.
 
+# Transformacja odwrotna w niezależnie dopasowywanych oknach.
+srednia_odwrocona_boxcox <- function(mu, sigma2, lambda) {
+  stopifnot(
+    length(lambda) == 1L, is.finite(lambda),
+    length(mu) == length(sigma2),
+    all(is.finite(mu)), all(is.finite(sigma2)),
+    all(sigma2 >= 0)
+  )
+  if (abs(lambda) < 1e-8) {
+    return(exp(mu) * (1 + sigma2 / 2))
+  }
+  podstawa <- 1 + lambda * mu
+  if (any(!is.finite(podstawa)) || any(podstawa <= 0)) {
+    stop(paste(
+      "Nie można bezpiecznie zastosować korekty średniej Boxa-Coxa:",
+      "1 + lambda * prognoza musi być dodatnie."
+    ))
+  }
+  podstawa^(1 / lambda) *
+    (1 + (1 - lambda) * sigma2 / (2 * podstawa^2))
+}
+
 # ===== ORYGINALNY CHUNK: rolling-konfiguracja (linia 5648) =====
 # ============================================================
 # KONFIGURACJA ROLLING-ORIGIN — odrębna od h_walidacji
