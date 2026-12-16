@@ -1,325 +1,262 @@
 ```{r wczytaj-07-rolling-origin, include=FALSE}
-# Raport odczytuje gotowy wynik. Nigdy nie dopasowuje modeli przy Knit.
+# Wyłącznie gotowe wyniki; pomocniki nie estymują modeli.
 projekt_wczytaj_etap("07_rolling_origin", envir = knitr::knit_global())
-rolling_kolejnosc_metod <- c(
-  "BASE", "BU", "TD-H", "TD-P", "MO-H", "MO-P", "OLS",
-  "WLS-Var", "WLS-Struct", "MinT-Sample", "MinT-Shrink"
-)
-rolling_rodzina_opisu <- if (rolling_ustawienia$oblicz_mix) "MIX" else "ARIMA"
-```
-
-# Walidacja krocząca i porównanie horyzontów prognoz
-
-## Cel i schemat eksperymentu
-
-Dotychczasowa ocena opierała się na jednym, chronologicznym podziale danych.
-W tej sekcji stosujemy **walidację kroczącą z rozszerzanym oknem
-treningowym** (*expanding-window rolling-origin*) i porównujemy jakość
-prognoz na horyzontach **3, 6 oraz 12 miesięcy**.
-
-Punkty startowe wybieramy **wyłącznie z pierwotnego zbioru treningowego**.
-
-Dla każdego punktu startowego powtarzamy pełną procedurę: dopasowanie
-Naive i SNaive oraz wybór skali dla ETS i ARIMA na ostatnich 12 miesiącach
-lokalnego treningu. Tak jak w sekcji o transformacji Boxa-Coxa, dla każdej
-pary szereg--model wybieramy BC wyłącznie przy niższym MASE; przy remisie
-pozostaje skala pierwotna.
-
-Wyniki obejmują cztery metody: **Naive, SNaive, ETS i ARIMA**.
-Oznaczenia ETS i ARIMA uwzględniają indywidualnie wybraną skalę;
-warianty z BC i bez BC nie stanowią osobnych rodzin w zestawieniach.
-
-W wariancie **MIX** wybieramy dla każdego węzła jedną z tych czterech
-metod według najniższego RMSE na ostatnich 12 miesiącach lokalnego
-treningu. Podczas tej oceny ETS i ARIMA wybierają skalę na wcześniejszym,
-wewnętrznym oknie 12 miesięcy, bez dostępu do obserwacji służących
-wyborowi MIX. Wybraną rodzinę ponownie dopasowujemy na całym lokalnym
-treningu, z wyborem skali właściwym dla tego treningu.
-
-W celu zachowania porównywalności wykorzystujemy te same definicje
-hierarchii, metod uzgadniania i macierzy wag co w poprzedniej sekcji
-oraz korektę średniej Boxa-Coxa z sekcji 03.
-
-
-```{r rolling-harmonogram-tabela}
-tabela_praca(
-  dane = tibble::tibble(
-    `Element procedury` = c(
-      "Liczba punktów startowych", "Pierwszy punkt startowy",
-      "Ostatni punkt startowy", "Pierwsze okno treningowe (mies.)",
-      "Przesunięcie początku (mies.)", "Maksymalny horyzont (mies.)",
-      "Horyzonty oceny (mies.)", "Wybór modeli MIX"
-    ),
-    `Wartość` = c(
-      as.character(length(rolling_punkty)),
-      miesiac(min(rolling_daty_poczatkow)),
-      miesiac(max(rolling_daty_poczatkow)),
-      as.character(rolling_ustawienia$minimum_trening),
-      as.character(rolling_ustawienia$krok_poczatku),
-      as.character(rolling_ustawienia$maksimum_horyzontu),
-      paste(rolling_ustawienia$horyzonty, collapse = ", "),
-      if (rolling_ustawienia$oblicz_mix) "Włączony" else "Wyłączony"
-    )
-  ),
-  podpis = "Parametry walidacji kroczącej na pierwotnym zbiorze treningowym",
-  miejsca_dz = 0, wyroznienie = "brak",
-  zrodlo = "Opracowanie własne. Końcowy zbiór walidacyjny nie bierze udziału w procedurze."
-)
-```
-
-## Wspólne funkcje dopasowania modeli w kolejnych oknach
-
-Wszystkie prognozy uzyskujemy na oryginalnej skali mld USD. Funkcja
-obliczeniowa wykorzystuje z obiektu `przyszle` jedynie daty i rozmiar
-okna; wartości obserwacji z tego okna nie uczestniczą w dopasowaniu
-modeli ani wyborze skali.
-
-
-## Uzgadnianie prognoz w każdym punkcie startowym
-
-Macierz sumująca $S$ pozostaje taka sama, ale historyczne udziały oraz
-macierze wag są obliczane ponownie w każdej iteracji. Oznacza to, że
-żadna metoda nie korzysta z reszt lub obserwacji późniejszych od daty
-aktualnego początku prognozy.
-
-
-## Wyniki walidacji kroczącej
-
-Wyniki są agregowane dla poszczególnych rodzin modeli, metod uzgadniania
-i horyzontów. Dla horyzontu $H$ wykorzystujemy wszystkie błędy
-$h=1,\dots,H$ z każdego punktu startowego. MASE i RMSSE skalujemy
-**mianownikami przeliczonymi osobno w danym oknie treningowym**, aby
-nie korzystać z późniejszych obserwacji. Uśrednienie po węzłach
-traktujemy jako statystykę opisową, nie jako błąd agregatu „Ogółem”.
-
-
-### Eksperyment A — jednolite rodziny modeli
-
-Poniżej zestawiamy najlepszą metodę uzgadniania osobno w każdej
-rodzinie i na każdym horyzoncie. Kryterium to średnia MASE
-z dziesięciu węzłów, a pomocniczo RMSSE. Ranking opisuje wyniki
-rolling-origin i **nie jest ponownie testowany na tych samych oknach**.
-
-```{r rolling-tabela-eksperyment-a}
-rolling_podsumowanie |>
-  dplyr::filter(rodzina != "MIX") |>
-  dplyr::group_by(horyzont, rodzina) |>
-  dplyr::arrange(MASE, RMSSE, .by_group = TRUE) |>
-  dplyr::slice_head(n = 1L) |>
-  dplyr::ungroup() |>
-  dplyr::transmute(
-    `H (mies.)` = horyzont, Rodzina = rodzina, Metoda = metoda,
-    MASE = MASE, RMSSE = RMSSE
-  ) |>
-  tabela_praca(
-    podpis = "Rolling-origin: metoda o najniższej MASE dla każdej rodziny i horyzontu",
-    miejsca_dz = 3, wyroznienie = "brak", rozmiar_czcionki = 8,
-    zrodlo = "Opracowanie własne. 3, 6, 12 miesięcy; ocena na kolejnych historycznych oknach."
-  )
-```
-
-### Eksperyment B — mieszane prognozy bazowe (MIX)
-
-W każdym punkcie startowym modele MIX są wybierane od nowa na
-**wewnętrznym** horyzoncie 12 miesięcy. Jest to odrębne doświadczenie od
-wyboru jednego modelu na całym pierwotnym treningu we wcześniejszej
-sekcji. Kandydatami są Naive, SNaive, ETS i ARIMA; skala dla dwóch
-ostatnich metod jest dobierana wewnątrz ich procedury dopasowania.
-
-**Dlaczego wybór według RMSE?** Celem tej reguły jest ograniczanie dużych
-miesięcznych pomyłek kwotowych. Dla każdej rodziny obliczamy
-\[
-\operatorname{RMSE}=\sqrt{\frac{1}{12}\sum_{h=1}^{12}(y_h-\widehat y_h)^2}.
-\]
-Podniesienie błędów do kwadratu nadaje dużym odchyleniom większą wagę
-niż w kryterium opartym na błędach bezwzględnych. Jest to zgodne z oceną
-prognoz średnich, dla których naturalną funkcją straty jest błąd kwadratowy.
-Prognozy wszystkich kandydatów porównujemy po przeliczeniu na mld USD,
-osobno dla każdego węzła i na tych samych 12 miesiącach. Większa skala
-dochodów jednego węzła nie wpływa więc na wybór modelu w innym węźle.
-
-W procedurze rozdzielamy **wybór skali przez MASE**, **wybór rodziny przez
-RMSE** oraz **końcową ocenę przez MASE**. Wybór skali ETS i ARIMA odbywa się
-na wcześniejszym oknie, zanim ocenimy te modele na roku służącym wyborowi
-MIX. MASE pozwala następnie porównywać błędy szeregów o różnej skali.
-Wybór rodziny przez RMSE wyraża preferencję ograniczania dużych pomyłek;
-nie gwarantuje najmniejszego MASE. Żaden z tych wyborów nie wykorzystuje
-przyszłych obserwacji z ocenianego okna rolling-origin.
-
-Poniższa tabela zestawia MASE wszystkich metod uzgadniania MIX.
-W każdej kolumnie pogrubiono najniższą wartość obliczoną przed zaokrągleniem.
-
-```{r rolling-tabela-eksperyment-b}
-if (rolling_ustawienia$oblicz_mix) {
-  rolling_tabela_mix <- rolling_podsumowanie |>
-    dplyr::filter(rodzina == "MIX") |>
-    dplyr::select(metoda, horyzont, MASE) |>
-    tidyr::pivot_wider(names_from = horyzont, values_from = MASE,
-                       names_prefix = "H = ") |>
-    dplyr::arrange(match(metoda, rolling_kolejnosc_metod)) |>
-    dplyr::select(Metoda = metoda, `H = 3`, `H = 6`, `H = 12`)
-  stopifnot(nrow(rolling_tabela_mix) == length(uzg2_metody),
-            !anyNA(rolling_tabela_mix))
-  tabela_praca(
-    dane = rolling_tabela_mix,
-    podpis = "MIX: MASE skumulowany do horyzontu H (miesiące)",
-    miejsca_dz = 3, wyroznienie = "kolumny", kolumny_oceny = 2:4,
-    rozmiar_czcionki = 10, zrodlo = "Opracowanie własne."
-  )
-} else {
-  cat("Eksperyment MIX wyłączono w konfiguracji rolling-origin.")
+source(file.path(root, "R", "07_rolling_prezentacja.R"), local = knitr::knit_global())
+ro_H <- max(rolling_ustawienia$horyzonty)
+ro_rodziny <- intersect(c("ETS", "ARIMA", "MIX"), rolling_rodziny)
+ro_zmiany <- rolling_zmiany(
+  rolling_podsumowanie |> dplyr::select(horyzont, rodzina, metoda, MASE, RMSSE),
+  c("horyzont", "rodzina"))
+ro_12 <- ro_zmiany |> dplyr::filter(horyzont == ro_H, metoda %in% rolling_metody_raportu)
+ro_baza <- ro_12 |> dplyr::filter(metoda == "BASE") |> dplyr::arrange(MASE)
+ro_okna <- rolling_agreguj_bledy(rolling_bledy, rolling_ustawienia$horyzonty,
+                                 c("n_trening", "poczatek"))
+ro_okna_zmiany <- rolling_zmiany(ro_okna, c("n_trening", "poczatek", "rodzina", "horyzont"))
+ro_bc <- rolling_wybory_skali |>
+  dplyr::group_by(id_wezla, model) |>
+  dplyr::summarise(bez = mean(MASE_FALSE), po = mean(MASE_TRUE),
+                   wybor_bc = sum(bc), .groups = "drop") |>
+  dplyr::mutate(zmiana = 100 * (po / bez - 1)) |>
+  dplyr::left_join(dplyr::select(uzg2_meta, id_wezla, wezel), by = "id_wezla")
+ro_bc_srednie <- rolling_wybory_skali |>
+  dplyr::group_by(model) |>
+  dplyr::summarise(bez = mean(MASE_FALSE), po = mean(MASE_TRUE), wybor_bc = sum(bc),
+                   liczba = dplyr::n(), .groups = "drop") |>
+  dplyr::mutate(zmiana = 100 * (po / bez - 1))
+ro_poziomy <- rolling_miary_wezel |>
+  dplyr::filter(horyzont == ro_H, metoda %in% rolling_metody_raportu) |>
+  dplyr::group_by(rodzina, metoda, poziom) |>
+  dplyr::summarise(MASE = mean(MASE), RMSSE = mean(RMSSE), .groups = "drop") |>
+  rolling_zmiany(c("rodzina", "poziom"))
+ro_liderzy <- rolling_lider(ro_zmiany |> dplyr::filter(metoda %in% rolling_metody_raportu),
+                           c("horyzont", "rodzina"))
+# Ten sam zapis etapu 05, z którego korzystają wcześniejsze rozdziały.
+# H=3/6 uzyskujemy z istniejących prognoz testowych, bez estymacji.
+ro_test_bledy <- uzg2_prognozy |>
+  dplyr::left_join(uzg2_walidacja, by = c("id_wezla", "data")) |>
+  dplyr::left_join(mianowniki_bazowe, by = "id_wezla") |>
+  dplyr::mutate(krok = match(data, sort(unique(data))),
+    blad_skalowany = abs(mld_usd - prognoza) / mianownik_mase,
+    blad_kwadrat_skalowany = (mld_usd - prognoza)^2 / mianownik_rmsse)
+ro_test <- rolling_agreguj_bledy(ro_test_bledy, rolling_ustawienia$horyzonty) |>
+  rolling_zmiany(c("horyzont", "rodzina"))
+ro_test_12 <- ro_test |> dplyr::filter(horyzont == ro_H, metoda %in% rolling_metody_raportu)
+ro_fmt <- function(x, cyfry = 3) liczba(x, cyfry)
+ro_wartosc <- function(rodz, met, miara = "MASE", H = ro_H, dane = ro_zmiany) {
+  x <- dane |> dplyr::filter(rodzina == rodz, metoda == met, horyzont == H)
+  stopifnot(nrow(x) == 1L)
+  ro_fmt(x[[miara]], if (grepl("zmiana", miara)) 2 else 3)
+}
+ro_ranking <- function(dane, rodz = NULL) {
+  x <- if (is.null(rodz)) dplyr::filter(dane, metoda == "BASE") else
+    dplyr::filter(dane, rodzina == rodz)
+  x <- dplyr::arrange(x, MASE)
+  paste(if (is.null(rodz)) rolling_nazwa(x$rodzina) else x$metoda, collapse = " > ")
 }
 ```
 
-### Stabilność poprawy w kolejnych oknach
-
-Średnia po wszystkich początkach prognozy może ukrywać różnice między
-okresami. Dlatego dla każdego okna obliczamy osobno MASE z pierwszych
-$H$ kroków, uśredniony po dziesięciu węzłach. Następnie wyznaczamy
-procentową poprawę względem BASE:
-\[
-100\%\cdot\frac{\operatorname{MASE}_{\mathrm{BASE}}-
-\operatorname{MASE}_{\mathrm{metoda}}}{\operatorname{MASE}_{\mathrm{BASE}}}.
-\]
-Wartości dodatnie oznaczają poprawę, a ujemne pogorszenie względem
-nieuzgodnionych prognoz tej samej rodziny. Każdy punkt odpowiada jednemu
-początkowi prognozy; linie łączą kolejne okna.
-
-```{r rolling-wykres-horyzonty, results='asis'}
-metody_wykres <- c("BU", "OLS", "MinT-Shrink")
-rolling_oceny_okien <- dplyr::bind_rows(lapply(
-  rolling_ustawienia$horyzonty, function(H) {
-    rolling_bledy |>
-      dplyr::filter(rodzina == rolling_rodzina_opisu, krok <= H) |>
-      dplyr::group_by(n_trening, poczatek, metoda) |>
-      dplyr::summarise(MASE = mean(blad_skalowany), .groups = "drop") |>
-      dplyr::mutate(horyzont = H)
-  }
-))
-rolling_baza_okien <- rolling_oceny_okien |>
-  dplyr::filter(metoda == "BASE") |>
-  dplyr::select(n_trening, horyzont, MASE_BASE = MASE)
-stopifnot(all(rolling_baza_okien$MASE_BASE > 0))
-rolling_poprawa_okien <- rolling_oceny_okien |>
-  dplyr::filter(metoda %in% metody_wykres) |>
-  dplyr::left_join(rolling_baza_okien, by = c("n_trening", "horyzont")) |>
-  dplyr::mutate(
-    poprawa_proc = 100 * (MASE_BASE - MASE) / MASE_BASE,
-    metoda = factor(metoda, levels = metody_wykres),
-    panel_h = factor(horyzont, levels = rolling_ustawienia$horyzonty,
-                     labels = paste0("H = ", rolling_ustawienia$horyzonty, " mies."))
-  )
-stopifnot(nrow(rolling_poprawa_okien) == length(rolling_punkty) *
-            length(rolling_ustawienia$horyzonty) * length(metody_wykres),
-          all(is.finite(rolling_poprawa_okien$poprawa_proc)))
-wykres_rolling <- ggplot2::ggplot(
-  rolling_poprawa_okien,
-  ggplot2::aes(x = poczatek, y = poprawa_proc, colour = metoda, linetype = metoda)
-) +
-  ggplot2::geom_hline(yintercept = 0, colour = "#627A94", linewidth = 0.4) +
-  ggplot2::geom_line(linewidth = 0.65) +
-  ggplot2::geom_point(size = 1.3) +
-  ggplot2::facet_wrap(ggplot2::vars(panel_h), ncol = 1) +
-  ggplot2::scale_x_date(date_breaks = "1 year", date_labels = "%Y") +
-  ggplot2::scale_y_continuous(labels = function(x) paste0(liczba(x, 0), "%")) +
-  ggplot2::scale_colour_manual(values = c(
-    "BU" = "#007A60", "OLS" = "#0067A5", "MinT-Shrink" = "#8C2D19"
-  )) +
-  ggplot2::scale_linetype_manual(values = c(
-    "BU" = "dashed", "OLS" = "dotdash", "MinT-Shrink" = "solid"
-  )) +
-  ggplot2::labs(x = "Początek prognozy", y = "Poprawa MASE względem BASE",
-                colour = NULL, linetype = NULL) +
-  motyw_szeregow +
-  ggplot2::theme(strip.text = ggplot2::element_text(size = 10, face = "bold"),
-                 legend.position = "bottom", legend.text = ggplot2::element_text(size = 9))
-renderuj_rysunki_pracy(
-  wykresy = list(wykres_rolling),
-  podpis = paste0(rolling_rodzina_opisu, ": stabilność poprawy MASE w kolejnych oknach"),
-  zrodlo = "Opracowanie własne. Powyżej zera: poprawa; poniżej: pogorszenie.",
-  szerokosc = 7, wysokosc = 5.4
-)
-```
-
-```{r rolling-tabela-kroki-dokladne}
-rolling_tabela_krokow <- rolling_podsumowanie_krok |>
-  dplyr::filter(rodzina == rolling_rodzina_opisu,
-                metoda %in% c("BASE", "BU", "OLS", "MinT-Shrink")) |>
-  dplyr::select(metoda, krok, MASE) |>
-  tidyr::pivot_wider(names_from = krok, values_from = MASE, names_prefix = "h = ") |>
-  dplyr::arrange(match(metoda, rolling_kolejnosc_metod)) |>
-  dplyr::select(Metoda = metoda, `h = 3`, `h = 6`, `h = 12`)
-stopifnot(nrow(rolling_tabela_krokow) == 4L, !anyNA(rolling_tabela_krokow))
-tabela_praca(
-  rolling_tabela_krokow,
-  podpis = paste0(rolling_rodzina_opisu, ": MASE dokładnie w 3., 6. i 12. miesiącu prognozy"),
-  miejsca_dz = 3, wyroznienie = "kolumny", kolumny_oceny = 2:4,
-  rozmiar_czcionki = 10, zrodlo = "Opracowanie własne."
-)
-```
-
-Tabela dotyczy błędu dokładnie w kroku $h$, a nie średniego błędu
-z pierwszych $H$ miesięcy. Wyniki te uzupełniają ocenę skumulowaną.
-
 \clearpage
 
-## Kontrola jakości i interpretacja wyników
+# Walidacja krocząca (Rolling-Origin)
 
-Weryfikacja obejmuje zgodność chronologiczną, kompletność prognoz,
-brak niedozwolonych wartości, spójność wszystkich metod uzgadniania
-oraz dodatniość mianowników MASE/RMSSE. Macierze wag oszacowano na co
-najmniej `r min(rolling_diagnostyka$liczba_reszt)` kompletnych wektorach
-reszt. Największa korekta diagonalna macierzy MinT-Sample wyniosła
-`r format(max(rolling_diagnostyka$ridge), scientific = TRUE, digits = 3, decimal.mark = ",")`.
+Walidację kroczącą zastosowano w celu oceny dokładności modeli prognostycznych i metod uzgadniania dla różnych momentów rozpoczęcia prognozy. Procedurę przeprowadzono w obrębie pierwotnego zbioru treningowego, wykorzystując rozszerzające się okno treningowe. Jego początkową długość ustalono na 72 miesiące, co odpowiada sześciu pełnym cyklom rocznym. Długość tę przyjęto na potrzeby eksperymentu, bez poszukiwania wartości optymalnej. W każdej kolejnej iteracji okno rozszerzano o trzy miesiące. Łącznie przeprowadzono 15 iteracji, w których ponownie dopasowywano modele i wyznaczano prognozy na 12 miesięcy. Ich dokładność oceniano dla horyzontów 3, 6 i 12 miesięcy.
 
-```{r rolling-wnioski, results='asis'}
-rolling_liderzy <- rolling_podsumowanie |>
-  dplyr::group_by(horyzont, rodzina) |>
-  dplyr::arrange(MASE, RMSSE, .by_group = TRUE) |>
-  dplyr::slice_head(n = 1L) |>
-  dplyr::ungroup()
-rolling_wyniki_wnioskow <- rolling_liderzy |>
-  dplyr::filter(rodzina == rolling_rodzina_opisu) |>
-  dplyr::left_join(
-    rolling_podsumowanie |>
-      dplyr::filter(rodzina == rolling_rodzina_opisu, metoda == "BASE") |>
-      dplyr::select(horyzont, MASE_BASE = MASE),
-    by = "horyzont"
-  ) |>
-  dplyr::arrange(horyzont) |>
-  dplyr::mutate(poprawa_proc = 100 * (MASE_BASE - MASE) / MASE_BASE)
-opisy_wynikow <- paste0(
-  "H = ", rolling_wyniki_wnioskow$horyzont, ": **",
-  rolling_wyniki_wnioskow$metoda, "**, MASE = ",
-  liczba(rolling_wyniki_wnioskow$MASE, 3), " (poprawa o ",
-  liczba(rolling_wyniki_wnioskow$poprawa_proc, 2), "%)"
-)
-cat(paste0(
-  "**Wielkość poprawy.** Najniższe średnie MASE dla rodziny ",
-  rolling_rodzina_opisu, " uzyskano dla następujących konfiguracji: ",
-  paste(opisy_wynikow, collapse = "; "),
-  ". Zmiany procentowe odnoszą się do BASE na tym samym horyzoncie.\n\n"
-))
-rolling_stabilnosc_12 <- rolling_poprawa_okien |>
-  dplyr::filter(horyzont == max(rolling_ustawienia$horyzonty)) |>
-  dplyr::group_by(metoda) |>
-  dplyr::summarise(wygrane = sum(poprawa_proc > 0),
-                    liczba_okien = dplyr::n(), .groups = "drop")
-opisy_stabilnosci <- paste0(
-  as.character(rolling_stabilnosc_12$metoda), " w ", rolling_stabilnosc_12$wygrane,
-  " z ", rolling_stabilnosc_12$liczba_okien, " okien"
-)
-cat(paste0(
-  "**Regularność poprawy.** Dla horyzontu 12 miesięcy niższą MASE niż BASE uzyskano: ",
-  paste(opisy_stabilnosci, collapse = "; "),
-  ". Liczba wygranych okien uzupełnia średnią: pozwala ocenić, czy poprawa ",
-  "występuje regularnie, czy dotyczy jedynie części okresów.\n\n"
-))
-cat(paste0(
-  "Wyniki rolling-origin pochodzą z ", length(rolling_punkty),
-  " punktów startowych, które mogą mieć wspólne miesiące oceniane. ",
-  "Nie należy traktować ich błędów jako niezależnych obserwacji ",
-  "ani wybierać i ponownie oceniać na tych samych oknach bez ",
-  "osobnego testu. Końcowy zbiór walidacyjny pozostał niezmieniony."
-))
+W wariancie MIX dla każdego szeregu niezależnie wybierano najlepszą spośród czterech rodzin modeli: Naive, Seasonal Naive, ETS oraz ARIMA. Kryterium wyboru stanowiła wartość RMSE uzyskana dla ostatnich 12 miesięcy aktualnego zbioru treningowego. Miarę tę zastosowano ze względu na silniejsze penalizowanie dużych błędów prognoz. Ponieważ wybór modelu odbywał się niezależnie dla każdego szeregu, zależność RMSE od skali danych nie stanowiła ograniczenia.
+
+```{r rolling-schemat, results='asis'}
+renderuj_rysunki_pracy(
+  list(rolling_schemat(rolling_ustawienia, rolling_punkty, daty_trening, daty_walidacji)),
+  podpis = "Schemat walidacji kroczącej z rozszerzającym się oknem treningowym",
+  zrodlo = "Opracowanie własne na podstawie zapisanych parametrów eksperymentu.",
+  szerokosc = 7, wysokosc = 3.6)
 ```
+
+Okresy walidacyjne przesuwają się razem z końcem treningu i częściowo się pokrywają. Ostatnia prognoza kończy się w `r miesiac(max(rolling_prognozy$data))`, przed końcowym zbiorem testowym (`r miesiac(min(daty_walidacji))`–`r miesiac(max(daty_walidacji))`), nazywanym we wcześniejszych rozdziałach zbiorem walidacyjnym.
+
+\newpage
+
+## Ocena dokładności modeli bazowych
+
+Dla horyzontu $H$ ocena obejmuje pierwsze $H$ miesięcy prognozy z każdej iteracji, a nie tylko błąd w miesiącu $H$. Mianowniki MASE i RMSSE wyznaczono z różnic sezonowych lokalnego treningu. Najpierw agregujemy błędy w każdym węźle po iteracjach i miesiącach, a następnie uśredniamy miary po dziesięciu węzłach z równymi wagami. Nie jest to błąd szeregu „Ogółem”. Podstawowe zestawienie dotyczy pełnego horyzontu 12 miesięcy; zależność od $H$ przedstawiono dalej.
+
+```{r rolling-bazowe-tabela}
+ro_baza |>
+  dplyr::transmute(Model = rolling_nazwa(rodzina), MASE, RMSSE) |>
+  tabela_praca(podpis = "Dokładność prognoz BASE w walidacji kroczącej, H = 12",
+    miejsca_dz = 3, wyroznienie = "kolumny", kolumny_oceny = 2:3,
+    zrodlo = "Opracowanie własne.")
+```
+
+Najniższe MASE i RMSSE osiąga ETS. MIX nie poprawia jego wyniku: różnica MASE wynosi `r ro_fmt(ro_baza$MASE[ro_baza$rodzina == "MIX"] - ro_baza$MASE[ro_baza$rodzina == "ETS"])`. Wybór według RMSE na wcześniejszym roku nie gwarantuje przewagi w kolejnych okresach.
+
+```{r rolling-bazowe-rozklad, results='asis'}
+ro_pudelka <- ro_okna |> dplyr::filter(horyzont == ro_H, metoda == "BASE") |>
+  dplyr::mutate(rodzina = factor(rodzina, levels = ro_baza$rodzina)) |>
+  tidyr::pivot_longer(c(MASE, RMSSE), names_to = "miara", values_to = "blad")
+ro_kolory <- c(wyglad$kolory$modele, MIX = wyglad$kolory$granica)
+g <- ggplot2::ggplot(ro_pudelka, ggplot2::aes(rodzina, blad, fill = rodzina)) +
+  ggplot2::geom_boxplot(width = 0.6, outlier.shape = NA, alpha = 0.65) +
+  ggplot2::geom_point(position = ggplot2::position_jitter(width = 0.07, seed = 7), size = 1.1) +
+  ggplot2::facet_wrap(ggplot2::vars(miara), scales = "free_y") +
+  ggplot2::scale_fill_manual(values = ro_kolory) +
+  ggplot2::scale_x_discrete(labels = rolling_nazwa) +
+  ggplot2::labs(x = NULL, y = "Średni błąd w iteracji") + motyw_szeregow +
+  ggplot2::theme(legend.position = "none", axis.text.x = ggplot2::element_text(angle = 25, hjust = 1))
+renderuj_rysunki_pracy(list(g), "Rozkład dokładności BASE w 15 iteracjach, H = 12",
+  zrodlo = "Opracowanie własne. Każdy punkt to jedna iteracja; RMSSE liczono najpierw w węźle.",
+  szerokosc = 7, wysokosc = 3.7)
+```
+
+```{r rolling-bazowe-statystyki, include=FALSE}
+ro_wygrane <- ro_okna |> dplyr::filter(horyzont == ro_H, metoda == "BASE") |>
+  dplyr::group_by(n_trening) |> dplyr::slice_min(MASE, n = 1, with_ties = FALSE) |>
+  dplyr::ungroup() |> dplyr::count(rodzina)
+ro_zakres <- ro_okna |> dplyr::filter(horyzont == ro_H, metoda == "BASE", rodzina == "ETS")
+```
+
+Największe różnice w dokładności prognoz widoczne są pomiędzy modelem Naive a pozostałymi modelami. Rozkłady błędów dla ETS, ARIMA, MIX oraz Seasonal Naive są do siebie zbliżone. W przypadku ETS można jednak zauważyć niższe wartości maksymalnych błędów według obu analizowanych miar.
+
+Dla wszystkich modeli widoczne jest zróżnicowanie dokładności pomiędzy iteracjami walidacyjnymi. Wskazuje to na zależność skuteczności modeli od okresu prognozowania. Najlepszy wynik w ujęciu zagregowanym nie oznacza zatem przewagi danego modelu we wszystkich analizowanych okresach.
+
+
+\newpage
+
+## Wpływ transformacji Boxa–Coxa
+
+W celu oceny wpływu transformacji Boxa–Coxa porównano dokładność modeli ETS i ARIMA w wariantach z transformacją oraz bez niej. Porównanie przeprowadzono na wewnętrznych, 12-miesięcznych zbiorach walidacyjnych w każdej iteracji walidacji kroczącej. Na poniższym wykresie przedstawiono procentową zmianę średniej wartości MASE po zastosowaniu transformacji, osobno dla każdego szeregu czasowego. Należy zaznaczyć, że wyniki te dotyczą etapu wyboru wariantu modelu, a nie końcowej oceny dokładności prognoz w procedurze Rolling-Origin.
+
+```{r rolling-boxcox-mapa, results='asis'}
+ro_bc_wykres <- ro_bc |> dplyr::mutate(
+  wezel = factor(wezel, levels = rev(uzg2_meta$wezel)),
+  opis = paste0(ro_fmt(zmiana, 1), "% (", wybor_bc, "/", length(rolling_punkty), ")"))
+g <- ggplot2::ggplot(ro_bc_wykres, ggplot2::aes(model, wezel, fill = zmiana)) +
+  ggplot2::geom_tile(colour = "white") +
+  ggplot2::geom_text(ggplot2::aes(label = opis), size = 3, colour = wyglad$kolory$tekst) +
+  ggplot2::scale_fill_gradient2(low = "#70B9AD", mid = "white", high = "#D6A98A", midpoint = 0,
+                                name = "Zmiana MASE (%)") +
+  ggplot2::labs(x = NULL, y = NULL) + motyw_szeregow + ggplot2::theme(legend.position = "bottom")
+renderuj_rysunki_pracy(list(g), "Box–Cox: zmiana MASE na wewnętrznych oknach 12-miesięcznych",
+  zrodlo = "Opracowanie własne. Ujemnie: poprawa. W nawiasie liczba wyborów BC / liczba iteracji.",
+  szerokosc = 7, wysokosc = 4.4)
+```
+
+
+Na podstawie przedstawionych wyników można zauważyć, że zastosowanie transformacji Boxa–Coxa w większości analizowanych szeregów prowadziło do zmniejszenia błędu MASE. Większe korzyści zaobserwowano na ogół w przypadku modeli ETS. Dla obu rodzin modeli największą poprawę uzyskano dla podatków od przedsiębiorstw.
+
+Transformacja nie zawsze prowadziła jednak do poprawy dokładności prognoz. Szczególnie widoczne jest to w przypadku modelu ETS zastosowanego do szeregu ceł. Uzyskane wyniki wskazują, że zasadność stosowania transformacji zależy zarówno od właściwości szeregu czasowego, jak i wybranej rodziny modeli.
+
+\newpage
+
+## Skuteczność metod uzgadniania prognoz
+
+Porównanie obejmuje BASE, BU, OLS, WLS-Var, WLS-Struct i MinT-Shrink. Zmianę obliczamy jako $100\%\cdot(E_{\mathrm{metoda}}/E_{\mathrm{BASE}}-1)$ dla tej samej rodziny i horyzontu. **Wartość ujemna oznacza poprawę**, dodatnia pogorszenie.
+
+```{r rolling-uzgadnianie-ets, results='asis'}
+rolling_tabela_uzgodnien(ro_12, "ETS")
+```
+
+W przypadku modelu ETS zastosowanie metod BU, WLS-Var oraz MinT-Shrink prowadzi do niewielkiej poprawy dokładności prognoz. Najniższą wartość MASE uzyskano dla metody BU, natomiast najniższą wartość RMSSE dla MinT-Shrink. Zastosowanie metod OLS oraz WLS-Struct prowadzi do wyraźnego pogorszenia wyników względem prognoz bazowych.
+
+```{r rolling-uzgadnianie-arima, results='asis'}
+rolling_tabela_uzgodnien(ro_12, "ARIMA")
+```
+
+W przypadku modelu ARIMA poprawę dokładności prognoz uzyskano jedynie dla metod WLS-Var oraz MinT-Shrink. Zastosowanie metody BU prowadzi do niewielkiego wzrostu błędów, natomiast OLS i WLS-Struct wyraźnie pogarszają dokładność prognoz. Pogorszenie to jest znacznie większe niż w przypadku modelu ETS.
+
+```{r rolling-uzgadnianie-mix, results='asis'}
+rolling_tabela_uzgodnien(ro_12, "MIX")
+```
+
+W przypadku wariantu MIX zastosowanie metod BU, WLS-Var oraz MinT-Shrink prowadzi do niewielkiej poprawy dokładności prognoz. Najniższą wartość MASE uzyskano dla metody MinT-Shrink, natomiast najniższą wartość RMSSE dla metody BU. Podobnie jak w przypadku ETS i ARIMA, zastosowanie metod OLS oraz WLS-Struct prowadzi do wyraźnego pogorszenia wyników względem prognoz bazowych.
+
+Znaczenie modelu bazowego jest wyraźne. BU poprawia MASE ETS, lecz nie ARIMA; WLS-Var i MinT-Shrink poprawiają oba błędy we wszystkich trzech rodzinach ETS, ARIMA i MIX. Duża strata OLS może wynikać z przenoszenia korekt na szeregi o małej skali.
+
+\newpage
+
+## Wpływ horyzontu prognozy
+
+Najpierw porównujemy dokładność samych prognoz bazowych. Horyzonty są skumulowane: $H=6$ obejmuje także pierwsze trzy miesiące, a $H=12$ wszystkie wcześniejsze kroki.
+
+```{r rolling-horyzont-base, results='asis'}
+ro_base_h <- ro_zmiany |> dplyr::filter(metoda == "BASE") |>
+  tidyr::pivot_longer(c(MASE, RMSSE), names_to = "miara", values_to = "wartosc")
+g <- ggplot2::ggplot(ro_base_h, ggplot2::aes(horyzont, wartosc, colour = rodzina, linetype = rodzina)) +
+  ggplot2::geom_line(linewidth = 0.7) + ggplot2::geom_point(size = 1.7) +
+  ggplot2::facet_wrap(ggplot2::vars(miara), scales = "free_y") +
+  ggplot2::scale_x_continuous(breaks = rolling_ustawienia$horyzonty) +
+  ggplot2::scale_colour_manual(values = ro_kolory, labels = rolling_nazwa) +
+  ggplot2::scale_linetype_discrete(labels = rolling_nazwa) +
+  ggplot2::labs(x = "Horyzont H (miesiące)", y = "Średni błąd BASE", colour = NULL, linetype = NULL) +
+  motyw_szeregow + ggplot2::theme(legend.position = "bottom", legend.text = ggplot2::element_text(size = 8))
+renderuj_rysunki_pracy(list(g), "Dokładność BASE a horyzont prognozy",
+  szerokosc = 7, wysokosc = 3.5)
+```
+
+Model ETS osiąga najniższe wartości MASE i RMSSE dla wszystkich analizowanych horyzontów prognozy. Wraz z wydłużaniem horyzontu wartość MASE dla ETS wzrasta, natomiast w przypadku Seasonal Naive obserwuje się odwrotną zależność. Wskazuje to, że wydłużenie horyzontu prognozy nie zawsze prowadzi do pogorszenia jej dokładności.
+
+Na uwagę zasługuje również zaproponowany w pracy wariant MIX, który pod względem dokładności prognoz wydaje się stanowić rozwiązanie pośrednie pomiędzy modelami ETS i ARIMA. Indywidualny dobór modelu dla każdego szeregu nie pozwolił jednak uzyskać wyników lepszych niż zastosowanie ETS w całej hierarchii.
+
+\newpage
+
+## Skuteczność uzgadniania na poszczególnych poziomach hierarchii
+
+Średnia po dziesięciu węzłach nadaje kategoriom bazowym łącznie siedem dziesiątych wagi, grupom dwie dziesiąte, a dochodom ogółem jedną dziesiątą. Poniżej każdy poziom rozpatrujemy osobno dla $H=12$. W obrębie poziomu węzły mają równe wagi.
+
+```{r rolling-poziomy-wykres, results='asis'}
+ro_poz_dlugie <- ro_poziomy |> dplyr::filter(rodzina %in% ro_rodziny) |>
+  dplyr::mutate(poziom = factor(poziom, levels = c("Ogółem", "Grupy", "Kategorie")),
+                metoda = factor(metoda, levels = rolling_metody_raportu)) |>
+  tidyr::pivot_longer(c(MASE, RMSSE), names_to = "miara", values_to = "blad")
+g <- ggplot2::ggplot(ro_poz_dlugie, ggplot2::aes(metoda, blad, colour = rodzina, group = rodzina)) +
+  ggplot2::geom_line(linewidth = 0.6) + ggplot2::geom_point(size = 1.5) +
+  ggplot2::facet_grid(miara ~ poziom, scales = "free_y") +
+  ggplot2::scale_colour_manual(values = ro_kolory) +
+  ggplot2::labs(x = NULL, y = "Średni błąd poziomu", colour = NULL) + motyw_szeregow +
+  ggplot2::theme(legend.position = "bottom", axis.text.x = ggplot2::element_text(angle = 55, hjust = 1, size = 8))
+renderuj_rysunki_pracy(list(g), "Dokładność uzgadniania na trzech poziomach hierarchii, H = 12",
+  szerokosc = 7, wysokosc = 4.6)
+```
+
+Podobnie jak we wcześniejszych analizach, wariant MIX pod względem dokładności prognoz stanowi na ogół rozwiązanie pośrednie pomiędzy ETS a ARIMA. Największe różnice w skuteczności metod uzgadniania widoczne są na poziomie kategorii bazowych, szczególnie w przypadku modelu ARIMA.
+
+Zastosowanie metod WLS-Var oraz MinT-Shrink pozwala na uzyskanie bardziej wyrównanych wartości błędów na poszczególnych poziomach hierarchii. Metody OLS oraz WLS-Struct prowadzą natomiast do wyraźnego pogorszenia dokładności prognoz, przede wszystkim na najniższym poziomie hierarchii.
+
+Uzyskane wyniki wskazują, że uwzględnienie informacji o błędach prognoz bazowych może ograniczać pogorszenie dokładności wynikające z uzgadniania prognoz.
+
+\newpage
+
+## Porównanie wyników z końcowym podziałem chronologicznym
+
+Porównanie dotyczy tego samego sposobu uśredniania po węzłach. Rolling-Origin obejmuje wiele wcześniejszych okresów, a końcowy test jeden późniejszy rok; różnią się też treningi i mianowniki skalujące. Same poziomy MASE nie mierzą zatem wyłącznie zmiany trudności prognozowania. Na wspólnym zestawie czterech rodzin ranking BASE według MASE to w Rolling-Origin **`r ro_ranking(ro_12 |> dplyr::filter(rodzina != "MIX"))`**, a w końcowym teście **`r ro_ranking(ro_test_12 |> dplyr::filter(rodzina %in% rolling_modele))`** (od najlepszego). ETS pozostaje liderem, ale Seasonal Naive i ARIMA zamieniają się miejscami. Ranking RMSSE także nie jest identyczny.
+
+```{r rolling-porownanie-podzialow}
+ro_por <- dplyr::bind_rows(
+  ro_12 |> dplyr::mutate(Eksperyment = "Rolling-Origin"),
+  ro_test_12 |> dplyr::mutate(Eksperyment = "Test końcowy")) |>
+  dplyr::filter(rodzina %in% ro_rodziny, metoda != "BASE") |>
+  rolling_lider(c("Eksperyment", "rodzina")) |>
+  dplyr::arrange(rodzina, Eksperyment) |>
+  dplyr::transmute(Model = rodzina, Eksperyment, Metoda = metoda,
+    `Zmiana MASE (%)` = zmiana_MASE, `Zmiana RMSSE (%)` = zmiana_RMSSE)
+tabela_praca(ro_por, "Najlepsze uzgodnienie według MASE w dwóch eksperymentach, H = 12",
+  miejsca_dz = c(0, 0, 0, 2, 2), rozmiar_czcionki = 9,
+  zrodlo = "Opracowanie własne. Wybór spośród BU, OLS, WLS-Var, WLS-Struct i MinT-Shrink.")
+```
+
+Porównanie wyników obu eksperymentów wskazuje, że wybór najlepszej metody uzgadniania oraz wielkość uzyskanej poprawy zależą od okresu oceny. W przypadku ARIMA w obu eksperymentach najlepsze wyniki według MASE uzyskano dla WLS-Var, jednak w teście końcowym metoda ta nie poprawiła dokładności prognoz względem BASE.
+
+Dla ETS oraz MIX uzgadnianie prognoz przyniosło korzyści w obu eksperymentach, mimo że najlepsze wyniki osiągały różne metody. Na szczególną uwagę zasługuje WLS-Var, która najczęściej okazywała się najlepszą spośród porównywanych metod uzgadniania.
+
+Uzyskane wyniki wskazują, że skuteczność metod uzgadniania zależy zarówno od zastosowanego modelu bazowego, jak i analizowanego okresu prognozowania. Nie można zatem wskazać jednej metody, która w każdych warunkach zapewnia największą dokładność prognoz.
+
+\newpage
+
+## Wnioski i ograniczenia
+
+**Model bazowy (pytanie 1).** ETS z lokalnym wyborem skali daje najniższe średnie MASE i RMSSE BASE dla wszystkich badanych horyzontów. MIX nie uzyskuje przewagi nad ETS. Wybór rodziny ma większy wpływ na dokładność niż niewielkie zyski najlepiej działających uzgodnień. Korzyści z BC na wewnętrznym roku zależą od szeregu; zapis nie pozwala oddzielić ich wpływu na zewnętrzne prognozy.
+
+**Metoda uzgadniania i poziom hierarchii (pytanie 2).** WLS-Var i MinT-Shrink dają niewielkie średnie korzyści dla ETS, ARIMA i MIX, ale nie na każdym poziomie i nie w każdym oknie. Dla $H=12$ najdokładniejszą konfiguracją w porównywanym zestawie według MASE jest `r (ro_12 |> dplyr::slice_min(MASE, n = 1))$rodzina` / `r (ro_12 |> dplyr::slice_min(MASE, n = 1))$metoda`, z MASE `r ro_fmt(min(ro_12$MASE))`. OLS i WLS-Struct mogą wyraźnie pogorszyć dokładność, zwłaszcza w kategoriach bazowych. Spójność została sprawdzona obliczeniowo, lecz nie jest równoznaczna z mniejszym błędem. Nie przeprowadzono testów statystycznych różnic między metodami.
+
+**Horyzont (pytanie 3).** Nie ma jednego kierunku zmian dla wszystkich modeli ani obu miar. Lider uzgadniania ETS według MASE zmienia się z WLS-Var przy $H=3,6$ na BU przy $H=12$, natomiast dla ARIMA i MIX pozostaje stały w tym eksperymencie. Wnioski dotyczą średniej z pierwszych $H$ miesięcy, a nie wyłącznie kroku $H$.
+
+**Uogólnienie (pytanie 4).** Procedura obejmuje tylko `r length(rolling_punkty)` iteracji jednego zbioru dochodów USA. Okna 12-miesięczne przesuwane co 3 miesiące nakładają się, a rozszerzające się treningi zawierają większość tych samych obserwacji. Błędy między iteracjami są więc zależne, a 15 iteracji nie stanowi 15 niezależnych eksperymentów. Ranking i liczba wygranych okien mają charakter opisowy; nie zastępują testu na nowych danych. Rozbieżności z końcowym podziałem pokazują wrażliwość wyników na okres oceny. Nie ma podstaw do uniwersalnej rekomendacji metody dla innych hierarchii. W projekcie uzasadnione jest dalsze porównywanie WLS-Var i MinT-Shrink z BASE oraz sprawdzanie kompromisu między dokładnością poziomów.

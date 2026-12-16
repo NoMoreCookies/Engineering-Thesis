@@ -140,6 +140,38 @@ MIX wybiera jedną z czterech metod według RMSE na wewnętrznych 12 miesiącach
 
 `Rscript R/testy_rolling_origin.R` sprawdza zgodność z wynikami modułu 03 na identycznym treningu, niezmienność po usunięciu przyszłych obserwacji oraz zgodność skali prognoz i reszt. Wymaga aktualnego cache etapu 07.
 
+Rozdział `fragmenty/07_rolling_origin.Rmd` prezentuje kolejno: modele bazowe,
+Boxa–Coxa, uzgadnianie, horyzonty, poziomy hierarchii, porównanie z końcowym
+podziałem oraz wnioski. Schemat pierwszych i ostatnich trzech iteracji korzysta
+z zapisanych `rolling_ustawienia`, `rolling_punkty` i dat podziału, bez osobnej
+tabeli parametrów. Pomocniki prezentacji są w `R/07_rolling_prezentacja.R`;
+nie zmieniają podpisów cache ani metodologii obliczeń.
+
+Wyniki ETS i ARIMA obejmują lokalny wybór skali. Zewnętrznych prognoz obu
+skal nie zapisano, więc analizę ETS/ETS_BC i ARIMA/ARIMA_BC można przeprowadzić
+tylko na wewnętrznych MASE z `rolling_wybory_skali`. Nie można z nich wyznaczyć
+zewnętrznych korzyści BC dla H=3/6/12 ani ich RMSSE. MIX w etapach 05 i 07 ma
+inny zestaw kandydatów; rozdział zaznacza tę różnicę. Dodatkowe oceny H=3/6
+końcowego testu agregują już zapisane prognozy etapu 05.
+
+Sprawdzenie nowych agregacji bez estymacji modeli:
+
+```r
+source("R/testy_prezentacji_rolling.R")
+```
+
+Kompilacja wyłącznie z gotowych RDS (z konsoli R w katalogu projektu):
+
+```r
+rmarkdown::render("sekcje/07_rolling_origin.Rmd", output_dir = "wyniki")
+rmarkdown::render("raport_glowny.Rmd", output_dir = "wyniki")
+```
+
+W przeciwieństwie do runnera `uruchom.R render/raport`, powyższe wywołania
+nie uruchamiają kontroli podpisów z automatycznym przeliczaniem etapów.
+Wymagają istniejących, zgodnych wyników. Po renderowaniu należy odtworzyć
+śledzoną kopię modułu 07 w `sekcje/`, zgodnie z instrukcją dla modułu 03.
+
 Każdy etap zapisuje **pełny stan R** po wykonaniu obliczeń w `cache/XX_nazwa.rds`, dzięki czemu kolejny etap otrzymuje wszystkie obiekty, typy `tsibble` i modele, a nie tylko tekstowe kolumny. Cena tego uproszczenia: kolejne pliki RDS mogą zawierać wspólne dane i zajmować więcej miejsca. W przyszłości można przejść na węższe kontrakty obiektów.
 
 ## 5. Jak dodać nowy moduł
@@ -173,6 +205,12 @@ Pakiety R (co najmniej): `rmarkdown`, `knitr`, `dplyr`, `tidyr`, `tibble`, `read
 Do PDF: instalacja LaTeX obsługująca XeLaTeX i font **EB Garamond**. Na Windows sprawdź, czy font jest zainstalowany.
 
 **WERYFIKACJA:** struktura źródłowego Rmd i przeniesionych chunków została skontrolowana automatycznie w Pythonie. W tej sesji nie ma `Rscript`, a źródłowy CSV nie został przesłany: nie udało się wykonać estymacji modeli, testów uruchomieniowych ani Knit PDF.
+
+Powyższa uwaga opisuje stan podczas pierwotnej migracji. **Weryfikacja
+2026-12-16:** w R 4.5.1 skompilowano zmieniony moduł 07 i pełny raport
+z istniejących RDS oraz uruchomiono `R/testy_prezentacji_rolling.R`.
+Sprawdzono zgodność agregacji MASE/RMSSE, zmiany względem BASE, odtworzenie
+oceny końcowego testu, chronologię i schemat. Nie ponawiano estymacji modeli.
 
 **Ważne:** przeniesiono obecny kod bez zmiany metodologii. Zidentyfikowane wcześniej rozbieżności (np. `cov(E)` vs. `crossprod(E)/nrow(E)` oraz specyfika `corpcor::cov.shrink`) nie zostały w tym zadaniu poprawione, aby migracja nie mieszała refaktoryzacji architektonicznej z poprawkami statystycznymi. Zaznacz je w pracy, a ewentualne poprawki wdrażaj w oddzielnym eksperymencie z porównaniem wyników.
 
