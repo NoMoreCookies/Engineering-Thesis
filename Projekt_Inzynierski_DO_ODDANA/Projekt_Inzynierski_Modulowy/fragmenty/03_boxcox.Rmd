@@ -2,7 +2,7 @@
 # Modele oraz prognozy mieszane powstają w obliczenia/03_boxcox.R.
 projekt_wczytaj_etap("03_boxcox", envir = knitr::knit_global())
 bc_data <- function(x) format(as.Date(x), "%m.%Y")
-bc_okres <- function(x) paste(bc_data(range(x)), collapse = "–")
+bc_okres <- function(x) paste(bc_data(range(x)), collapse = "-")
 bc_proc <- function(x) paste0(liczba(x, 2), "%")
 bc_ets <- bc_decyzje |> filter(model == "ETS") |> arrange(id_wezla)
 bc_arima <- bc_decyzje |> filter(model == "ARIMA") |> arrange(id_wezla)
@@ -20,9 +20,7 @@ bc_tabela <- function(wyniki) {
   )
 }
 
-# Te same dwa węzły na obu wykresach ułatwiają porównanie reakcji modeli.
-bc_wykres <- function(rodzina) {
-  przyklady <- c("Ogółem", "Podatki od osób fizycznych")
+bc_wykres <- function(rodzina, przyklady) {
   d <- bc_miesiace |>
     filter(model == rodzina, wezel %in% przyklady) |>
     transmute(wezel = factor(wezel, levels = przyklady), termin = as.Date(data),
@@ -54,7 +52,8 @@ Gdy wraz ze wzrostem dochodów rośnie amplituda miesięcznych wahań, modelowi 
 
 W stosowanej wersji transformacji wszystkie wartości muszą być dodatnie. Sprawdzamy więc minimum każdego szeregu. Jeśli jest niższe niż 0,5 mld USD, do wszystkich obserwacji dodajemy taką samą stałą, aby minimum wyniosło 0,5 mld USD. Wymagały tego akcyza, podatki od przedsiębiorstw oraz podatki od spadków i darowizn.
 
-Funkcją `forecast::BoxCox.lambda()` dobieramy **\(\lambda\) z przedziału \([0,1]\)** metodą Guerrero. Dla \(\lambda=0\) otrzymujemy logarytm, a dla \(\lambda=1\) zachowujemy skalę wahań. Parametr szacujemy osobno dla każdego szeregu na danych dostępnych w chwili prognozy.
+Dla każdego szeregu parametr $\lambda \in \left[0,1 \right]$ dobierano metodą Guerrero, będącą domyślną metodą
+funkcji `BoxCox.lambda()` pakietu `forecast`.
 
 ## Plan eksperymentu
 
@@ -67,17 +66,17 @@ tabela_praca(tibble(
 ), "Podział danych na potrzeby wyboru skali", miejsca_dz = 0)
 ```
 
-1. **Odkładamy ostatnie 12 miesięcy treningu.** Na pierwszych `r n_distinct(bc_uczenie$data)` miesiącach dopasowujemy Naive, SNaive, ETS i ARIMA w każdym z dziesięciu węzłów. Prognozujemy cały rok bez aktualizacji modeli.
-2. **Powtarzamy prognozowanie z BC dla ETS i ARIMA.** Naive kopiuje ostatnią obserwację, a SNaive wartość z tego samego miesiąca poprzedniego roku. Po zwykłym odwróceniu transformacji odzyskalibyśmy tę samą kwotę.
-3. **Porównujemy prognozy z rzeczywistymi wpływami.** Prognozy z BC przeliczamy na mld USD z korektą średniej i odejmujemy przesunięcie. Dla każdej pary szereg–model wybieramy BC tylko wtedy, gdy obniża MASE. Przy remisie zachowujemy skalę pierwotną.
-
-Dla 10 szeregów, dwóch modeli i dwóch wariantów otrzymujemy **`r nrow(bc_oceny)` ocen MASE i `r nrow(bc_decyzje)` decyzji**. Dane z okresu `r bc_okres(daty_walidacji)` pozostają do niezależnej oceny wybranych prognoz.
+1. **Dopasowanie i prognozowanie.** Końcowy rok treningu odkładamy na walidację wewnętrzną.
+Na wcześniejszych danych dopasowujemy Naive, SNaive, ETS i ARIMA we wszystkich węzłach
+oraz tworzymy prognozy bez aktualizacji modeli.
+2. **Powtarzamy prognozowanie z BC tylko dla ETS i ARIMA.** Naive kopiuje ostatnią obserwację, a SNaive wartość z tego samego miesiąca poprzedniego roku. Po zwykłym odwróceniu transformacji odzyskalibyśmy tę samą kwotę.
+3. **Decyzja o użyciu transformacji** Porównujemy prognozy z rzeczywistymi wpływami. Prognozy z BC przeliczamy na mld USD z korektą średniej i odejmujemy przesunięcie. Dla każdej pary szereg-model wybieramy BC tylko wtedy, gdy obniża MASE. Przy remisie zachowujemy skalę pierwotną.
 
 \clearpage
 
 ## Wpływ transformacji na prognozy ETS
 
-Funkcją `forecast::ets()` dopasowujemy modele na obu skalach. Ustawienie `additive.only = TRUE` ogranicza wybór do modeli addytywnych. Prognozy otrzymujemy za pomocą funkcji `forecast::forecast()`.
+Funkcją `ets()` dopasowujemy modele ETS na obu skalach. Prognozy otrzymujemy za pomocą funkcji `forecast()`.
 
 MASE to średni błąd bezwzględny z 12 miesięcy oceny podzielony przez średnią bezwzględną różnicę rok do roku w próbie uczącej. Im niższy MASE, tym lepsza prognoza.
 
@@ -85,63 +84,34 @@ MASE to średni błąd bezwzględny z 12 miesięcy oceny podzielony przez średn
 bc_tabela(bc_ets)
 ```
 
-**ETS z BC wygrywa w `r sum(bc_ets$bc)` z `r nrow(bc_ets)` szeregów.** Największy spadek MASE występuje w ubezpieczeniach i emeryturach (`r bc_zmiana(bc_ets, "Ubezpieczenia i emerytury")`). Dla dochodów ogółem błąd maleje o `r bc_zmiana(bc_ets, "Ogółem")`, a dla podatków od osób fizycznych o `r bc_zmiana(bc_ets, "Podatki od osób fizycznych")`.
+**ETS z BC wygrywa w `r sum(bc_ets$bc)` z `r nrow(bc_ets)` szeregów.** Największy spadek MASE występuje w ubezpieczeniach i emeryturach (`r bc_zmiana(bc_ets, "Ubezpieczenia i emerytury")`), a najwyższy wzrost obserwujemy dla szeregu podatki od przedsiębiorstw, gdzie MASE rośnie o `r bc_zmiana(bc_ets, "Podatki od przedsiębiorstw")`.
 
 ```{r bc-przyklady-ets, fig.height=2.55, fig.cap="Prognozy ETS przed transformacją i po niej na tle rzeczywistych wpływów."}
-bc_wykres("ETS")
+bc_wykres("ETS", c("Ubezpieczenia i emerytury", "Podatki od przedsiębiorstw"))
 ```
-
-W kwietniu 2025 r. transformacja ogranicza niedoszacowanie wpływów w obu pokazanych szeregach. Najbardziej traci na niej ETS dla podatków od przedsiębiorstw, gdzie MASE rośnie o `r bc_zmiana(bc_ets, "Podatki od przedsiębiorstw")`.
 
 \clearpage
 
 ## Wpływ transformacji na prognozy ARIMA
 
-Na każdej skali funkcja `forecast::auto.arima()` dobiera model osobno. Uwzględniamy sezonowość (`seasonal = TRUE`), stosujemy wyszukiwanie krokowe (`stepwise = TRUE`) i wyłączamy przybliżoną ocenę modeli (`approximation = FALSE`). Prognozy wyznaczamy funkcją `forecast::forecast()`.
+Funkcja `auto.arima()` dobiera model ARIMA osobno na każdej skali. Prognozy wyznaczamy funkcją `forecast()`.
 
 ```{r bc-wyniki-arima}
 bc_tabela(bc_arima)
 ```
 
-**ARIMA z BC wygrywa w `r sum(bc_arima$bc)` z `r nrow(bc_arima)` szeregów.** W grupie 1 MASE spada z `r liczba(bc_arima$MASE_bez[bc_arima$wezel == "Grupa 1"], 3)` do `r liczba(bc_arima$MASE_po[bc_arima$wezel == "Grupa 1"], 3)`, czyli o `r bc_zmiana(bc_arima, "Grupa 1")`. To największa poprawa w całym eksperymencie.
+**ARIMA z BC wygrywa w `r sum(bc_arima$bc)` z `r nrow(bc_arima)` szeregów.** W grupie 1 MASE spada z `r liczba(bc_arima$MASE_bez[bc_arima$wezel == "Grupa 1"], 3)` do `r liczba(bc_arima$MASE_po[bc_arima$wezel == "Grupa 1"], 3)`, czyli o `r bc_zmiana(bc_arima, "Grupa 1")`. To największa poprawa w całym eksperymencie. Największy wzrost MASE obserwujemy ponownie dla szeregu podatki od przedsiębiorstw. Wartość błędu rośnie o `r bc_zmiana(bc_arima, "Podatki od przedsiębiorstw")`.
 
-```{r bc-przyklady-arima, fig.height=2.55, fig.cap="Prognozy ARIMA przed transformacją i po niej na tle rzeczywistych wpływów."}
-bc_wykres("ARIMA")
+```{r bc-przyklady-arima, fig.height=2.15, fig.cap="Prognozy ARIMA przed transformacją i po niej na tle rzeczywistych wpływów."}
+bc_wykres("ARIMA", c("Grupa 1", "Podatki od przedsiębiorstw"))
 ```
-
-Dla dochodów ogółem BC obniża błąd ARIMA o `r bc_zmiana(bc_arima, "Ogółem")`. Dla podatków od osób fizycznych podnosi go o `r bc_zmiana(bc_arima, "Podatki od osób fizycznych")`, choć w ETS pomaga. **Skalę wybieramy więc osobno dla każdej pary szereg–model.**
-
-\clearpage
 
 ## Prognozy mieszane ETS i ARIMA
 
-Po wyborze skali dołączamy do treningu 12 miesięcy wykorzystanych do porównania wariantów. Na wszystkich `r length(daty_trening)` miesiącach ponownie dopasowujemy modele, a dla szeregów z BC aktualizujemy przesunięcie i parametr \(\lambda\). Następnie tworzymy prognozy na okres **`r bc_okres(daty_walidacji)`**.
+Transformację wybieramy dla **`r sum(bc_decyzje$bc)` z `r nrow(bc_decyzje)`**
+par szereg-model na podstawie MASE z walidacji wewnętrznej. Wybrane warianty
+ponownie dopasowujemy na pełnym treningu. Ich dokładność oceniamy w końcowym
+oknie walidacji.
 
-Dla każdego modelu tworzymy zestaw prognoz mieszanych. W każdym węźle przez wszystkie 12 miesięcy stosujemy wariant, który uzyskał niższy MASE w ocenie wewnętrznej. Przykładowo dla akcyzy wybieramy ETS z BC i ARIMA bez BC, a dla pozostałych dochodów odwrotnie.
-
-```{r bc-wynik-mieszany}
-bc_mieszane <- bc_prognozy_finalne |>
-  filter(model %in% c("ETS", "ARIMA"))
-bc_wynik <- bc_mieszane |>
-  group_by(id_wezla, wezel, model) |>
-  arrange(data, .by_group = TRUE) |>
-  summarise(skala = if_else(first(bc), "BC", "Bez BC"),
-            poczatek = first(prognoza), koniec = last(prognoza), .groups = "drop") |>
-  tidyr::pivot_wider(names_from = model, values_from = c(skala, poczatek, koniec)) |>
-  arrange(id_wezla) |>
-  select(wezel, skala_ETS, poczatek_ETS, koniec_ETS, skala_ARIMA, poczatek_ARIMA, koniec_ARIMA)
-bc_terminy <- bc_data(range(daty_walidacji))
-bc_tab <- tabela_praca(
-  bc_wynik, "Wybrane warianty i prognozy w pierwszym i ostatnim miesiącu (mld USD)",
-  nazwy_kolumn = c("Szereg", "Skala", bc_terminy, "Skala", bc_terminy),
-  miejsca_dz = 2, rozmiar_czcionki = 9,
-  zrodlo = "Opracowanie własne. BC oznacza prognozę po powrocie do pierwotnej skali."
-)
-kableExtra::add_header_above(bc_tab, c(" " = 1, "ETS" = 3, "ARIMA" = 3), bold = TRUE)
-```
-
-**Wybieramy transformację w `r sum(bc_decyzje$bc)` z `r nrow(bc_decyzje)` przypadków.** Oba modele korzystają z niej dla dochodów ogółem, grupy 1, ceł oraz ubezpieczeń i emerytur. W grupie 2, podatkach od przedsiębiorstw i podatkach od spadków i darowizn oba pozostają na skali pierwotnej.
-
-**W przypadku ceł korzyść jest niewielka.** MASE spada o `r bc_zmiana(bc_ets, "Cła")` dla ETS i o `r bc_zmiana(bc_arima, "Cła")` dla ARIMA. Obie prognozy po transformacji nadal mają MASE bliski 10. Oznacza to błąd około dziesięciokrotnie większy od historycznego błędu sezonowej metody naiwnej.
-
-Ostatecznie uzyskaliśmy **`r nrow(bc_mieszane)` prognoz mieszanych** dla ETS i ARIMA oraz `r nrow(bc_prognozy_finalne)-nrow(bc_mieszane)` prognoz Naive i SNaive. Ich trafność ocenimy na danych z ostatnich 12 miesięcy, które nie uczestniczyły w wyborze skali.
+Dla ceł korzyść jest niewielka. MASE spada o `r bc_zmiana(bc_ets, "Cła")`
+w ETS oraz o `r bc_zmiana(bc_arima, "Cła")` w ARIMA.
