@@ -3797,6 +3797,7 @@ Porównanie dotyczy tego samego sposobu uśredniania po węzłach. Rolling-Origi
 Na wspólnym zestawie czterech rodzin ranking BASE według MASE to w Rolling-Origin **`r ro_ranking(ro_12 |> dplyr::filter(rodzina != "MIX"))`**, a w końcowym teście **`r ro_ranking(ro_test_12 |> dplyr::filter(rodzina %in% rolling_modele))`** (od najlepszego). ETS pozostaje liderem, ale Seasonal Naive i ARIMA zamieniają się miejscami. Ranking RMSSE także nie jest identyczny.
 
 ```{r rolling-porownanie-podzialow}
+
 # --- 44. Porównanie najlepszych uzgodnień (Rolling vs Test końcowy) ---
 
 # Porównujemy najlepsze uzgodnienia z walidacji kroczącej i końcowego testu.
