@@ -1121,9 +1121,6 @@ okres_tabeli <- function(daty) {
 }
 
 # Do zakresu dat dodajemy informację o liczbie miesięcy.
-# Funkcję wykorzystamy przy opisie zbiorów treningowego
-# i walidacyjnego.
-
 okres_z_liczebnoscia <- function(daty) {
   okres <- okres_tabeli(daty)
   liczba_miesiecy <- length(daty)
@@ -1169,9 +1166,6 @@ charakterystyka_i_podzial <- tibble::tibble(
 # ============================================================
 
 # Korzystamy z przygotowanej wcześniej funkcji tabela_praca,
-# aby zachować taki sam wygląd tabel w całym raporcie.
-# W tej tabeli nie wyróżniamy żadnych wartości.
-
 tabela_praca(
   dane = charakterystyka_i_podzial,
   podpis = "Charakterystyka zbioru danych",
