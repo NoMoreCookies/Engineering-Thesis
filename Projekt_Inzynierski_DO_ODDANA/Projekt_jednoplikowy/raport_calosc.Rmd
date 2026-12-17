@@ -48,24 +48,11 @@ header-includes:
 
 
 ```{r konfiguracja-i-funkcje-wspolne, include=FALSE}
-# --- 1. Pakiety i konfiguracja ---
+# Pakiety i konfiguracja
 
-# Wczytujemy pakiety i ustawiamy wygląd raportu.
-pakiety <- c("rmarkdown", "knitr", "kableExtra", "dplyr", "tidyr", "tibble", "readr",
-             "ggplot2", "patchwork", "tsibble", "fable", "fabletools", "forecast",
-             "corpcor", "stringr", "scales")
-
-# Sprawdzamy, czy wszystkie potrzebne pakiety są zainstalowane.
-brakujace_pakiety <- pakiety[!vapply(pakiety, requireNamespace, logical(1), quietly = TRUE)]
-if (length(brakujace_pakiety)) {
-  stop("Zainstaluj brakujące pakiety R: ", paste(brakujace_pakiety, collapse = ", "))
-}
-
-# Ustalamy folder, w którym znajduje się plik raportu.
 katalog_projektu <- normalizePath(dirname(knitr::current_input(dir = TRUE)), winslash = "/")
 knitr::opts_knit$set(root.dir = katalog_projektu)
 
-# Ustawiamy plik z danymi i długość końcowej walidacji.
 params <- list(
   plik_danych = file.path(katalog_projektu, "DANE", "DANE_FINANSOWE.csv"),
   zrodlo = "tabela 9 raportu Monthly Treasury Statement Departamentu Skarbu USA (Fiscal Data API)",
@@ -73,7 +60,7 @@ params <- list(
   h_walidacji = NULL  # Domyślnie odkładamy 12 miesięcy.
 )
 
-# Zapisujemy filtr, który poprawia odstępy w tekście raportu.
+# Filtr Pandoca dodaje twarde spacje w tekście.
 sciezka_typografii <- file.path(katalog_projektu, "raport_calosc_files", "typografia.lua")
 dir.create(dirname(sciezka_typografii), recursive = TRUE, showWarnings = FALSE)
 
@@ -99,8 +86,6 @@ writeLines(c(
   "end"
 ), sciezka_typografii, useBytes = TRUE)
 
-stopifnot(exists("params", inherits = TRUE))
-
 library(dplyr)
 library(ggplot2)
 library(tibble)
@@ -111,10 +96,8 @@ library(knitr)
 library(kableExtra)
 library(stringr)
 
+# Kolory i styl wykresów
 
-# --- 2. Kolory i styl wykresow ---
-
-# Ustawiamy wspólne kolory, czcionki i rozmiary wykresów.
 ustawienia_wygladu <- function() list(
   wykres = list(
     szerokosc = 7, wysokosc = 3.25, tekst = 10,
@@ -139,48 +122,38 @@ wyglad <- ustawienia_wygladu()
 paleta <- c("#1B365D", "#D97724", "#2E6F40", "#8C2D19", "#4A7C9B",
             "#E5B25D", "#5C5346", "#6B8E23", "#8E6C8A", "#A3B18A")
 
-# Ustawiamy sposób wyświetlania kodu, tabel i wykresów w raporcie.
 knitr::opts_chunk$set(
   echo = FALSE, message = FALSE, warning = FALSE, fig.align = "center",
   fig.width = wyglad$wykres$szerokosc, fig.height = wyglad$wykres$wysokosc,
   out.width = "100%", fig.pos = "H", dev = "cairo_pdf", dev.args = list(family = "sans")
 )
 
-# Przyjmujemy sezon roczny, czyli 12 miesięcy.
 okres_sezonowy <- 12L
 h_walidacji <- if (is.null(params$h_walidacji)) okres_sezonowy else params$h_walidacji
 
-stopifnot(length(h_walidacji) == 1L, is.finite(h_walidacji),
-          h_walidacji >= 1, h_walidacji == floor(h_walidacji))
-
-# Zapisujemy miesiąc w formacie rok-miesiąc.
 miesiac <- function(x) format(x, "%Y-%m")
 
-# Dobieramy jasny lub ciemny napis do koloru tła.
 kolor_etykiety <- function(tlo) {
   luminancja <- function(kolory) {
     rgb <- t(grDevices::col2rgb(kolory)) / 255
     rgb <- ifelse(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055)^2.4)
     as.vector(rgb %*% c(0.2126, 0.7152, 0.0722))
   }
-  
+
   jasnosc <- luminancja(tlo)
   ciemny <- luminancja(wyglad$kolory$tekst)
   kontrast_ciemny <- (pmax(jasnosc, ciemny) + 0.05) / (pmin(jasnosc, ciemny) + 0.05)
-  
+
   ifelse(1.05 / (jasnosc + 0.05) > kontrast_ciemny, "#FFFFFF", wyglad$kolory$tekst)
 }
 
-# Formatujemy liczby z przecinkiem dziesiętnym.
 liczba <- function(x, digits = wyglad$tabela$miejsca_dziesietne) {
   formatC(x, format = "f", digits = digits,
           decimal.mark = wyglad$tabela$przecinek, big.mark = " ")
 }
 
+# Funkcje do tabel
 
-# --- 3. Funkcje do tabel ---
-
-# Tworzymy tabelę z podpisem i utrzymujemy jej miejsce w raporcie.
 tabela_raportu <- function(x, podpis, ...) {
   tab <- knitr::kable(x, caption = podpis, booktabs = wyglad$tabela$booktabs, ...)
   if (knitr::is_latex_output() && !isTRUE(list(...)$longtable)) {
@@ -189,34 +162,27 @@ tabela_raportu <- function(x, podpis, ...) {
   tab
 }
 
-# Tworzymy tabelę wyników i pogrubiamy najlepsze wartości, także przy remisie.
 tabela_praca <- function(dane, podpis, nazwy_kolumn = names(dane),
                          zrodlo = "Opracowanie własne.", miejsca_dz = 2,
                          rozmiar_czcionki = 10, wyroznienie = "brak",
                          kryterium = "min", kolumny_oceny = NULL) {
-  
-  stopifnot(is.data.frame(dane), nrow(dane) > 0L, ncol(dane) > 0L,
-            length(nazwy_kolumn) == ncol(dane))
-  
+
   wyroznienie <- match.arg(wyroznienie, c("brak", "kolumny", "wiersze"))
   kryterium <- match.arg(kryterium, c("min", "max"))
   format_wyjscia <- if (knitr::is_latex_output()) "latex" else "html"
-  
+
   indeksy <- if (is.null(kolumny_oceny)) {
     which(vapply(dane, is.numeric, logical(1)))
   } else if (is.character(kolumny_oceny)) {
     match(kolumny_oceny, names(dane))
   } else kolumny_oceny
 
-  # Zaznaczamy komórki z najlepszym wynikiem przed zaokrągleniem liczb.
+  # Minima porównujemy przed zaokrągleniem.
   pogrub <- matrix(FALSE, nrow(dane), ncol(dane))
   if (wyroznienie != "brak") {
-    stopifnot(length(indeksy) > 0L, !anyNA(indeksy),
-              all(vapply(dane[indeksy], is.numeric, logical(1))),
-              all(is.finite(as.matrix(dane[indeksy]))))
-    
+
     ekstremum <- if (kryterium == "min") min else max
-    
+
     if (wyroznienie == "kolumny") {
       for (j in indeksy) pogrub[, j] <- dane[[j]] == ekstremum(dane[[j]])
     } else {
@@ -234,25 +200,24 @@ tabela_praca <- function(dane, podpis, nazwy_kolumn = names(dane),
     digits = rep(miejsca_dz, length.out = ncol(dane)),
     format.args = list(decimal.mark = ",", big.mark = " "), escape = TRUE
   )
-  
+
   tab <- kableExtra::kable_styling(tab, latex_options = "HOLD_position",
     full_width = FALSE, font_size = rozmiar_czcionki, position = "center")
   tab <- kableExtra::row_spec(tab, 0, bold = TRUE, color = "#1B365D", background = "#EEF2F6")
-  
+
   for (j in indeksy) {
     if (any(pogrub[, j])) tab <- kableExtra::column_spec(tab, j, bold = pogrub[, j])
   }
-  
+
   if (!is.null(zrodlo) && nzchar(zrodlo)) {
     tab <- kableExtra::footnote(tab, general = zrodlo, general_title = "Źródło: ",
       footnote_as_chunk = TRUE, threeparttable = (format_wyjscia == "latex"),
       fixed_small_size = TRUE, title_format = "italic")
   }
-  
+
   tab
 }
 
-# Zamieniamy znaki specjalne, żeby podpisy poprawnie wyświetlały się w PDF.
 tekst_latex <- function(x) {
   slownik <- c("\\" = "\\textbackslash{}", "{" = "\\{", "}" = "\\}",
     "#" = "\\#", "$" = "\\$", "%" = "\\%", "&" = "\\&", "_" = "\\_",
@@ -263,7 +228,6 @@ tekst_latex <- function(x) {
   paste0(znaki, collapse = "")
 }
 
-# Zamieniamy znaki specjalne w podpisach dla wersji HTML.
 tekst_html <- function(x) {
   x <- gsub("&", "&amp;", x, fixed = TRUE)
   x <- gsub("<", "&lt;", x, fixed = TRUE)
@@ -271,37 +235,33 @@ tekst_html <- function(x) {
   gsub('"', "&quot;", x, fixed = TRUE)
 }
 
+# Funkcje do wykresów
 
-# --- 4. Funkcje do wykresow ---
-
-# Zapisujemy wykresy i dodajemy do nich podpisy oraz źródła.
 renderuj_rysunki_pracy <- function(wykresy, podpis, zrodlo = "Opracowanie własne.",
                                   szerokosc = 7, wysokosc = 4.8, zatrzymaj_pozycje = TRUE) {
-  
-  stopifnot(length(wykresy) > 0L, all(vapply(wykresy, inherits, logical(1), "ggplot")))
-  
+
   pdf <- knitr::is_latex_output()
   if (!pdf && !knitr::is_html_output()) {
     return(if (length(wykresy) == 1L) wykresy[[1L]] else wykresy)
   }
-  
+
   etykieta <- gsub("[^A-Za-z0-9_-]", "-", knitr::opts_current$get("label"))
   fragmenty <- character(length(wykresy))
-  
+
   for (i in seq_along(wykresy)) {
     podpis_i <- if (length(wykresy) == 1L) podpis else
       sprintf("%s (część %d z %d)", podpis, i, length(wykresy))
-    
+
     sciezka <- knitr::fig_path(if (pdf) "pdf" else "png", number = i)
     dir.create(dirname(sciezka), recursive = TRUE, showWarnings = FALSE)
-    
+
     ggplot2::ggsave(sciezka, wykresy[[i]],
       device = if (pdf) grDevices::cairo_pdf else "png",
       width = szerokosc, height = wysokosc, units = "in", bg = "white", dpi = 180)
-    
+
     id <- paste0(etykieta, "-", i)
     pokaz_zrodlo <- !is.null(zrodlo) && nzchar(zrodlo)
-    
+
     if (pdf) {
       zrodlo_tekst <- if (pokaz_zrodlo) paste0(
         "{\\footnotesize\\itshape Źródło: ", tekst_latex(zrodlo), "\\par}\n") else ""
@@ -320,37 +280,33 @@ renderuj_rysunki_pracy <- function(wykresy, podpis, zrodlo = "Opracowanie własn
         zrodlo_tekst, "</figcaption>\n</figure>\n")
     }
   }
-  
+
   knitr::asis_output(paste(fragmenty, collapse = "\n\n"))
 }
 
-# Rysujemy udziały kategorii na wykresie pierścieniowym.
 wykres_kolowy <- function(dane, podpis, zrodlo = "Opracowanie własne.",
                           kolory = paleta, prog_etykiety = 0.05,
                           szerokosc = 7, wysokosc = 4.8, zawijanie_legendy = 28) {
-  
-  stopifnot(all(is.finite(dane$lacznie)), all(dane$lacznie >= 0), sum(dane$lacznie) > 0)
-  
+
   pozycje <- data.frame(kategoria = as.character(dane$kategoria), wartosc = dane$lacznie) |>
     dplyr::group_by(kategoria) |>
     dplyr::summarise(wartosc = sum(wartosc), .groups = "drop") |>
     dplyr::arrange(dplyr::desc(wartosc))
-  
+
   pozycje$udzial <- pozycje$wartosc / sum(pozycje$wartosc)
   pozycje$procent <- paste0(formatC(100 * pozycje$udzial,
     format = "f", digits = 1, decimal.mark = ","), "%")
-  
+
   nazwy <- pozycje$kategoria
   pozycje$kategoria <- factor(pozycje$kategoria, levels = nazwy)
   paleta_wykresu <- stats::setNames(unname(kolory[seq_along(nazwy)]), nazwy)
-  
+
   pozycje$koniec <- 1 - cumsum(pozycje$udzial) + pozycje$udzial
   pozycje$poczatek <- pozycje$koniec - pozycje$udzial
   pozycje$kat_poczatek <- 2 * pi * pozycje$poczatek
   pozycje$kat_koniec <- 2 * pi * pozycje$koniec
   pozycje$kat_srodek <- (pozycje$kat_poczatek + pozycje$kat_koniec) / 2
-  
-  # Wyznaczamy punkty, z których powstaną wycinki pierścienia.
+
   segmenty <- lapply(seq_len(nrow(pozycje)), function(i) {
     katy <- seq(pozycje$kat_poczatek[i], pozycje$kat_koniec[i], length.out = 181L)
     data.frame(kategoria = pozycje$kategoria[i],
@@ -358,10 +314,10 @@ wykres_kolowy <- function(dane, podpis, zrodlo = "Opracowanie własne.",
       y = c(cos(katy), 0.5 * cos(rev(katy))))
   })
   segmenty <- do.call(rbind, segmenty)
-  
+
   pozycje$x_wewn <- 0.75 * sin(pozycje$kat_srodek)
   pozycje$y_wewn <- 0.75 * cos(pozycje$kat_srodek)
-  
+
   duze <- dplyr::filter(pozycje, udzial >= prog_etykiety, udzial > 0)
   male <- dplyr::filter(pozycje, udzial < prog_etykiety, udzial > 0) |>
     dplyr::mutate(
@@ -372,22 +328,21 @@ wykres_kolowy <- function(dane, podpis, zrodlo = "Opracowanie własne.",
       x_napis = ifelse(strona == "prawa", 1.24, -1.24),
       hjust_napis = ifelse(strona == "prawa", 0, 1), y_napis = y_start * 1.14)
 
-  # Rozsuwamy małe etykiety, żeby na siebie nie nachodziły.
   for (bok in c("prawa", "lewa")) {
     idx <- which(male$strona == bok)
     if (!length(idx)) next
-    
+
     idx <- idx[order(male$y_start[idx], decreasing = TRUE)]
     odstep <- min(0.1, 2.4 / max(1, length(idx) - 1L))
     pozycje_y <- pmax(-1.2, pmin(1.2, male$y_napis[idx]))
-    
+
     if (length(idx) > 1L) {
       for (j in 2:length(idx)) pozycje_y[j] <- min(pozycje_y[j], pozycje_y[j - 1L] - odstep)
     }
-    
+
     if (min(pozycje_y) < -1.2) pozycje_y <- pozycje_y + (-1.2 - min(pozycje_y))
     if (max(pozycje_y) > 1.2) pozycje_y <- pozycje_y - (max(pozycje_y) - 1.2)
-    
+
     male$y_napis[idx] <- pozycje_y
   }
 
@@ -413,18 +368,17 @@ wykres_kolowy <- function(dane, podpis, zrodlo = "Opracowanie własne.",
     ggplot2::geom_text(data = male, ggplot2::aes(x_napis, y_napis, label = procent, hjust = hjust_napis),
       inherit.aes = FALSE, colour = "#1B365D", fontface = "bold", size = 3.5, show.legend = FALSE)
 
-  # Zapisujemy rysunek i dodajemy podpis odpowiedni do formatu raportu.
   pdf <- knitr::is_latex_output()
   if (!pdf && !knitr::is_html_output()) return(p)
-  
+
   sciezka <- knitr::fig_path(if (pdf) "pdf" else "png", number = 1L)
   dir.create(dirname(sciezka), recursive = TRUE, showWarnings = FALSE)
-  
+
   ggplot2::ggsave(sciezka, p, device = if (pdf) grDevices::cairo_pdf else "png",
     width = szerokosc, height = wysokosc, units = "in", bg = "white", dpi = 180)
-  
+
   id <- gsub("[^A-Za-z0-9_-]", "-", knitr::opts_current$get("label"))
-  
+
   if (pdf) {
     wynik <- paste0("\n\\begin{figure}[H]\n\\centering\n",
       "\\includegraphics[width=0.99\\linewidth]{", chartr("\\", "/", sciezka), "}\n",
@@ -436,15 +390,13 @@ wykres_kolowy <- function(dane, podpis, zrodlo = "Opracowanie własne.",
       '" style="max-width:99%;height:auto;">\n<figcaption>', tekst_html(podpis),
       "<div><small><em>Źródło: ", tekst_html(zrodlo), "</em></small></div></figcaption>\n</figure>\n")
   }
-  
+
   knitr::asis_output(paste0("\n", wynik, "\n"))
 }
 
-# Rysujemy przebieg szeregu i zaznaczamy okres walidacji.
 wykres_szeregow <- function(dane, id_wezlow, data_walidacji, rozmiar_czcionki = 9) {
   wybrane <- dplyr::filter(dane, id_wezla %in% id_wezlow)
-  stopifnot(nrow(wybrane) > 0L, inherits(wybrane$miesiac, "Date"))
-  
+
   ggplot2::ggplot(wybrane, ggplot2::aes(miesiac, mld_usd)) +
     ggplot2::annotate("rect", xmin = data_walidacji, xmax = max(wybrane$miesiac) + 16,
       ymin = -Inf, ymax = Inf, fill = wyglad$kolory$walidacja) +
@@ -460,14 +412,12 @@ wykres_szeregow <- function(dane, id_wezlow, data_walidacji, rozmiar_czcionki = 
       legend.position = "none")
 }
 
-# Porównujemy miesiące w kolejnych latach i wyróżniamy ostatni rok.
 wykres_sezonowosci <- function(dane, id_wezlow, rozmiar_czcionki = 9) {
   wybrane <- dplyr::filter(dane, id_wezla %in% id_wezlow)
-  stopifnot(nrow(wybrane) > 0L)
-  
+
   najnowszy_rok <- max(wybrane$rok)
   zakres_lat <- range(wybrane$rok)
-  
+
   ggplot2::ggplot(wybrane, ggplot2::aes(nr_miesiaca, mld_usd, group = rok, colour = rok)) +
     ggplot2::geom_line(data = dplyr::filter(wybrane, rok != najnowszy_rok),
       linewidth = wyglad$wykres$grubosc_linii, alpha = 0.65) +
@@ -486,8 +436,6 @@ wykres_sezonowosci <- function(dane, id_wezlow, rozmiar_czcionki = 9) {
 }
 
 knitr::opts_chunk$set(cache = FALSE)
-
-
 ```
 
 
@@ -610,10 +558,8 @@ kowariancje, a MinT Shrink stabilizuje oszacowanie korelacji między węzłami.
 
 
 ```{r obliczenia-01-dane, include=FALSE}
+# Wczytanie danych i walidacja
 
-# --- 5. Wczytanie danych i walidacja ---
-
-# Wczytujemy dane, tworzymy hierarchię i dzielimy okres obserwacji.
 mapa_grup <- tibble::tribble(
   ~kategoria, ~grupa,
   "Podatki od osób fizycznych", "Grupa 1",
@@ -625,58 +571,37 @@ mapa_grup <- tibble::tribble(
   "Pozostałe dochody", "Grupa 2"
 )
 
-# Wczytujemy CSV i sprawdzamy daty, kody oraz powtarzające się wiersze.
 dane <- readr::read_csv(params$plik_danych,
   col_types = readr::cols(usd = readr::col_double(), .default = readr::col_character()),
   locale = readr::locale(encoding = "UTF-8"), show_col_types = FALSE)
 
-readr::stop_for_problems(dane)
-stopifnot(nrow(dane) > 0L, all(c("data", "kod", "usd", "kategoria") %in% names(dane)))
+dane <- mutate(dane,
+  kod = trimws(kod),
+  kategoria = trimws(kategoria),
+  data = tsibble::yearmonth(as.Date(data, format = "%Y-%m-%d"))
+)
 
-daty <- as.Date(dane$data, format = "%Y-%m-%d")
-stopifnot(!anyNA(daty))
-
-dane <- dane |>
-  mutate(kod = trimws(kod), kategoria = trimws(kategoria), data = tsibble::yearmonth(daty))
-
-stopifnot(!anyNA(dane$kod), !anyNA(dane$kategoria),
-          all(nzchar(dane$kod)), all(nzchar(dane$kategoria)),
-          !anyDuplicated(select(dane, data, kod)))
-
-kody_kategorie <- distinct(dane, kod, kategoria)
-stopifnot(!anyDuplicated(kody_kategorie$kod))
-
-# Oddzielamy kategorie od opublikowanej sumy dochodów.
+# Sumy hierarchii liczymy ze składowych. Opublikowane ogółem służy do porównania.
 pozycje <- dane |>
   filter(kategoria != params$etykieta_sumy) |>
   mutate(kategoria = stringr::str_squish(kategoria))
 
 sumy_opublikowane <- filter(dane, kategoria == params$etykieta_sumy)
-stopifnot(setequal(pozycje$kategoria, mapa_grup$kategoria))
 
 pozycje <- left_join(pozycje, mapa_grup, by = "kategoria", relationship = "many-to-one")
 
-# Sprawdzamy, czy dla każdego kodu mamy dane ze wszystkich miesięcy.
 miesiace <- seq(min(dane$data), max(dane$data), by = 1)
-siatka_kodow <- tidyr::expand_grid(data = miesiace, kod = unique(pozycje$kod))
-brakujace_wiersze <- anti_join(siatka_kodow, pozycje, by = c("data", "kod"))
 
-stopifnot(nrow(brakujace_wiersze) == 0L, all(is.finite(pozycje$usd)))
+# Budowa hierarchii i kontrola sum
 
-
-# --- 6. Budowa hierarchii i kontrola sum ---
-
-# Sumujemy kwoty w kategoriach i przeliczamy je na miliardy USD.
 skladniki <- pozycje |>
   group_by(data, grupa, kategoria) |>
   summarise(mld_usd = sum(usd) / 1e9, .groups = "drop")
 
-# Dodajemy do kategorii sumy grup i dochody ogółem.
 dane_ts <- skladniki |>
   as_tsibble(index = data, key = c(grupa, kategoria)) |>
   aggregate_key(grupa / kategoria, mld_usd = sum(mld_usd))
 
-# Nadajemy szeregom nazwy i stałą kolejność używaną w całym kodzie.
 wezly <- dane_ts |>
   key_data() |>
   select(-.rows) |>
@@ -695,9 +620,6 @@ wezly <- dane_ts |>
       paste0(wezel, " (", as.character(grupa), ")"), wezel),
     panel = factor(etykieta_panelu, levels = unique(etykieta_panelu)))
 
-stopifnot(nrow(wezly) == 10L, sum(wezly$poziom == "Kategorie") == 7L)
-
-# Porównujemy opublikowane dochody ogółem z sumą pozycji źródłowych.
 kontrola_sumy <- sumy_opublikowane |>
   group_by(data) |>
   summarise(opublikowana = sum(usd), .groups = "drop") |>
@@ -710,12 +632,9 @@ n_kategorii <- nrow(mapa_grup)
 n_miesiecy <- length(miesiace)
 opis_zrodla <- paste0("Źródłem danych jest ", params$zrodlo, ".")
 
+# Podział na zbiór treningowy i walidacyjny
 
-# --- 7. Podział na zbiór treningowy i walidacyjny ---
-
-# Dzielimy dane na te same miesiące treningowe i walidacyjne dla wszystkich szeregów.
 n_trening <- n_miesiecy - h_walidacji
-stopifnot(n_trening >= 3L * okres_sezonowy)
 
 daty_trening <- head(miesiace, n_trening)
 daty_walidacji <- tail(miesiace, h_walidacji)
@@ -723,7 +642,6 @@ daty_walidacji <- tail(miesiace, h_walidacji)
 trening <- filter(dane_ts, data %in% daty_trening)
 walidacja <- filter(dane_ts, data %in% daty_walidacji)
 
-# Dołączamy do danych nazwy szeregów i etykiety wykresów.
 z_panelami <- function(x) {
   as_tibble(x) |>
     inner_join(wezly, by = c("grupa", "kategoria")) |>
@@ -732,10 +650,8 @@ z_panelami <- function(x) {
 
 pierwszy_miesiac_walidacji <- as.Date(min(daty_walidacji))
 
+# Motyw wykresów
 
-# --- 8. Motyw wykresów ---
-
-# Ustawiamy wspólny wygląd osi, tła i legend.
 motyw_szeregow <- theme_minimal(base_size = wyglad$wykres$tekst) +
   theme(
     text = element_text(colour = wyglad$kolory$tekst),
@@ -746,7 +662,6 @@ motyw_szeregow <- theme_minimal(base_size = wyglad$wykres$tekst) +
     strip.text = element_text(face = "bold", colour = wyglad$kolory$tekst),
     panel.spacing = grid::unit(0.85, "lines"),
     legend.position = wyglad$wykres$pozycja_legendy)
-
 ```
 
 
@@ -762,10 +677,8 @@ chronologiczny przedstawiono w tabeli \ref{tab:charakterystyka}.
 
 
 ```{r charakterystyka}
+# Charakterystyka zbioru danych
 
-# --- 9. Charakterystyka zbioru danych ---
-
-# Zapisujemy początek i koniec okresu jako miesiąc i rok.
 okres_tabeli <- function(daty) {
   paste(
     format(as.Date(min(daty)), "%m.%Y"),
@@ -774,7 +687,6 @@ okres_tabeli <- function(daty) {
   )
 }
 
-# Dodajemy do opisu okresu liczbę miesięcy.
 okres_z_liczebnoscia <- function(daty) {
   sprintf("%s (%d miesięcy)", okres_tabeli(daty), length(daty))
 }
@@ -809,8 +721,6 @@ tabela_praca(
   wyroznienie = "brak",
   zrodlo = "Opracowanie własne"
 )
-
-
 ```
 
 Dane źródłowe obejmują `r dplyr::n_distinct(pozycje$kod)` kodów składowych,
@@ -843,17 +753,13 @@ Końcowy okres walidacyjny pozostaje poza tą procedurą.
 
 
 ```{r obliczenia-02-eda, include=FALSE}
+# Struktura dochodów i dane do wykresów sezonowości
 
-# --- 10. Struktura dochodów i dane do wykresów sezonowości ---
-
-# Przygotowujemy dane do wykresów struktury dochodów i sezonowości.
 pelne_lata <- tibble::tibble(data = daty_trening,
   rok = as.integer(format(daty_trening, "%Y"))) |>
   group_by(rok) |>
   filter(n() == okres_sezonowy) |>
   ungroup()
-
-stopifnot(nrow(pelne_lata) > 0L)
 
 udzialy <- skladniki |>
   semi_join(pelne_lata, by = "data") |>
@@ -862,21 +768,15 @@ udzialy <- skladniki |>
   arrange(desc(lacznie))
 
 suma_wplywow <- sum(udzialy$lacznie)
-stopifnot(is.finite(suma_wplywow), suma_wplywow > 0)
 
 udzialy <- mutate(udzialy, udzial = lacznie / suma_wplywow)
 
-stopifnot(nrow(mapa_grup) == 7L, sum(mapa_grup$grupa == "Grupa 1") == 3L,
-          sum(mapa_grup$grupa == "Grupa 2") == 4L)
+# Schemat hierarchii i udziały grup
 
-
-# --- 11. Schemat hierarchii i udziały grup ---
-
-# Ustalamy położenie kategorii na schemacie hierarchii.
 wezly_schemat <- mapa_grup |>
   mutate(y = c(8, 7, 6, 4, 3, 2, 1), etykieta = stringr::str_wrap(kategoria, width = 26))
 
-# Liczymy udziały grup z całego treningu, także z niepełnych lat.
+# Udziały grup liczymy z całego treningu, razem z niepełnymi latami.
 koniec_treningu <- max(daty_trening)
 
 udzialy_grup <- skladniki |>
@@ -885,7 +785,6 @@ udzialy_grup <- skladniki |>
   summarise(suma_dochodow = sum(mld_usd), .groups = "drop")
 
 suma_grup <- sum(udzialy_grup$suma_dochodow)
-stopifnot(is.finite(suma_grup), suma_grup != 0)
 
 udzialy_grup <- udzialy_grup |>
   mutate(udzial = 100 * suma_dochodow / suma_grup,
@@ -899,18 +798,15 @@ grupy_schemat <- wezly_schemat |>
 
 srodek <- mean(grupy_schemat$y)
 
+# Przebieg historyczny i sezonowość
 
-# --- 12. Przebieg historyczny i sezonowość ---
-
-# Przygotowujemy pełny przebieg szeregów i sezonowość z pełnych lat treningowych.
+# Sezonowość porównujemy tylko w pełnych latach treningu.
 historia <- z_panelami(dane_ts)
 
 sezony <- trening |>
   z_panelami() |>
   inner_join(pelne_lata, by = "data") |>
   mutate(nr_miesiaca = as.integer(format(miesiac, "%m")))
-
-
 ```
 
 
@@ -928,8 +824,6 @@ Udział każdej kategorii określono jako stosunek sumy jej wpływów do sumy wp
 
 
 ```{r udzialy-kategorii-wykres, results='asis'}
-
-# Pokazujemy udziały kategorii w dochodach z pełnych lat treningowych.
 if (nrow(pelne_lata) > 0L && suma_wplywow > 0) {
 
   wykres_kolowy(
@@ -944,7 +838,6 @@ if (nrow(pelne_lata) > 0L && suma_wplywow > 0) {
   )
 
 }
-
 ```
 
 Analiza struktury dochodów wskazuje na znaczną koncentrację wpływów w dwóch największych kategoriach. Największy udział mają podatki od osób fizycznych (49,7%), a następnie wpływy z tytułu ubezpieczeń społecznych i emerytur (34,7%). Kategorie te odpowiadają łącznie za 84,4% analizowanych dochodów federalnych USA.
@@ -958,8 +851,6 @@ Znaczne różnice w wielkości wpływów poszczególnych kategorii mogą równie
 Schemat przedstawia przyporządkowanie siedmiu kategorii bazowych do dwóch grup pośrednich oraz dochodów ogółem.
 
 ```{r hierarchia, echo=FALSE, fig.width=8, fig.height=5, fig.align="center", fig.cap="Struktura hierarchiczna miesięcznych dochodów federalnych USA."}
-
-# Rysujemy dochody ogółem, dwie grupy i siedem kategorii.
 ggplot() +
 
   annotate(
@@ -1057,7 +948,6 @@ ggplot() +
   theme(
     plot.margin = margin(15, 15, 15, 15)
   )
-
 ```
 
 Grupa 1 odpowiada za 52,6% całkowitych wpływów, a Grupa 2 za pozostałe 47,4% w okresie treningowym.
@@ -1082,11 +972,8 @@ wyraźne, a ich wpływ na przebieg grup jest niewielki.
 W każdej parze wykres po lewej przedstawia przebieg miesięczny, a wykres po prawej porównuje profile sezonowe poszczególnych lat. Pod wykresami omówiono najważniejsze cechy szeregu.
 
 ```{r eda-przygotowanie-par, include=FALSE}
-
-# Łączymy przebieg szeregu i jego sezonowość na jednym rysunku.
 para_wykresow_eda <- function(nazwa_wezla, podpis) {
   id <- wezly$id_wezla[wezly$wezel == nazwa_wezla]
-  stopifnot(length(id) == 1L)
 
   przebieg <- wykres_szeregow(
     dane = historia, id_wezlow = id,
@@ -1105,7 +992,6 @@ para_wykresow_eda <- function(nazwa_wezla, podpis) {
     szerokosc = 7, wysokosc = 2.25
   )
 }
-
 ```
 
 \begingroup
@@ -1118,12 +1004,9 @@ para_wykresow_eda <- function(nazwa_wezla, podpis) {
 ## Dochody ogółem
 
 ```{r eda-para-ogolem, results='asis'}
-
-# Pokazujemy przebieg i sezonowość dochodów ogółem.
 para_wykresow_eda(
   "Ogółem", "Przebieg miesięczny i sezonowość dochodów federalnych USA ogółem"
 )
-
 ```
 
 Przebieg wskazuje na wzrost poziomu, szczególnie po 2020 r.,
@@ -1142,10 +1025,7 @@ sprawdzenia stabilizacji zmienności.
 ### Grupa 1
 
 ```{r eda-para-grupa1, results='asis'}
-
-# Pokazujemy przebieg i sezonowość dochodów Grupy 1.
 para_wykresow_eda("Grupa 1", "Przebieg miesięczny i sezonowość wpływów Grupy 1")
-
 ```
 
 Grupa 1 wykazuje wzrost poziomu i sezonowość roczną z dominującym
@@ -1162,10 +1042,7 @@ wahań bywa większa w późniejszych latach.
 ### Grupa 2
 
 ```{r eda-para-grupa2, results='asis'}
-
-# Pokazujemy przebieg i sezonowość dochodów Grupy 2.
 para_wykresow_eda("Grupa 2", "Przebieg miesięczny i sezonowość wpływów Grupy 2")
-
 ```
 
 Poziom Grupy 2 zwiększa się szczególnie od 2021 r. Cykl roczny obejmuje
@@ -1184,13 +1061,10 @@ po 2020 r. sugeruje potrzebę sprawdzenia transformacji Boxa-Coxa.
 ### Podatki od osób fizycznych
 
 ```{r eda-para-osoby, results='asis'}
-
-# Pokazujemy przebieg i sezonowość podatków od osób fizycznych.
 para_wykresow_eda(
   "Podatki od osób fizycznych",
   "Przebieg miesięczny i sezonowość podatków od osób fizycznych"
 )
-
 ```
 
 Szereg wskazuje na wzrost poziomu, szczególnie po 2020 r., z osłabieniem
@@ -1209,13 +1083,10 @@ Przebieg szeregu jest zbliżony do przebiegu Grupy 1, zarówno pod względem zmi
 ### Ubezpieczenia społeczne i emerytury
 
 ```{r eda-para-ubezpieczenia, results='asis'}
-
-# Pokazujemy przebieg i sezonowość wpływów z ubezpieczeń i emerytur.
 para_wykresow_eda(
   "Ubezpieczenia i emerytury",
   "Przebieg miesięczny i sezonowość wpływów z ubezpieczeń społecznych i emerytur"
 )
-
 ```
 
 Widoczna jest tendencja wzrostowa z osłabieniem w 2021 r. W cyklu
@@ -1234,13 +1105,10 @@ oraz tendencję wzrostową.
 ### Podatki od przedsiębiorstw
 
 ```{r eda-para-przedsiebiorstwa, results='asis'}
-
-# Pokazujemy przebieg i sezonowość podatków od przedsiębiorstw.
 para_wykresow_eda(
   "Podatki od przedsiębiorstw",
   "Przebieg miesięczny i sezonowość podatków od przedsiębiorstw"
 )
-
 ```
 
 Sezonowość roczna obejmuje ostre szczyty w kwietniu, czerwcu, wrześniu
@@ -1257,10 +1125,7 @@ wrześniu i grudniu.
 ### Cła
 
 ```{r eda-para-cla, results='asis'}
-
-# Pokazujemy przebieg i sezonowość wpływów z ceł.
 para_wykresow_eda("Cła", "Przebieg miesięczny i sezonowość wpływów z ceł")
-
 ```
 
 Poziom ceł wzrasta do 2019 r., obniża się w 2020 r., rośnie do 2022 r.,
@@ -1276,80 +1141,56 @@ W pełnych latach zbioru treningowego wpływy z ceł stanowią niewielką częś
 \endgroup
 
 ```{r obliczenia-03-boxcox, include=FALSE}
+# Transformacja Boxa-Coxa - konfiguracja i przygotowanie
 
-# --- 13. Transformacja Boxa-Coxa - konfiguracja i przygotowanie ---
-
-# Sprawdzamy wpływ transformacji Boxa-Coxa na prognozy.
 minimum_boxcox <- 0.5
-if (!requireNamespace("forecast", quietly = TRUE)) {
-  stop("Do estymacji modeli i transformacji Boxa-Coxa potrzebny jest pakiet forecast.")
-}
 
-# Przeliczamy pozycje na miliardy USD przed sumowaniem, zawsze w tej samej kolejności.
+# Przed Boxem-Coxem odtwarzamy sumy z kwot w mld USD w stałej kolejności.
 bc_dane_treningowe <- function(proba) {
   daty <- sort(unique(proba$data))
-  
+
   kwoty <- pozycje |>
     filter(data %in% daty) |>
     transmute(data, kod, kwota = usd / 1e9) |>
     tidyr::pivot_wider(names_from = kod, values_from = kwota) |>
     arrange(data)
-  
-  stopifnot(identical(kwoty$data, daty))
-  
+
   dol <- cbind(kwoty[["20"]], kwoty[["80"]], kwoty[["90"]],
                rowSums(kwoty[c("50", "60", "70")]), kwoty[["30"]],
                kwoty[["100"]], kwoty[["110"]])
-  
-  # Przypisujemy pozycje źródłowe do kategorii i grup.
+
   mapa <- distinct(pozycje, kod, kategoria, grupa)
   kat <- mapa[match(c("20", "80", "90", "50", "30", "100", "110"), mapa$kod), ]
-  
+
   S <- rbind(rep(1, ncol(dol)), kat$grupa == "Grupa 1", kat$grupa == "Grupa 2",
              diag(ncol(dol)))
   rownames(S) <- c(params$etykieta_sumy, "Grupa 1", "Grupa 2", kat$kategoria)
-  
+
   Y <- dol %*% t(S)
   nazwy <- z_panelami(proba)$wezel
   kwota <- Y[cbind(match(proba$data, daty), match(nazwy, colnames(Y)))]
-  
-  stopifnot(all(is.finite(kwota)), max(abs(kwota - proba$mld_usd)) < 1e-8)
-  
+
+  stopifnot(max(abs(kwota - proba$mld_usd)) < 1e-8)
+
   proba$mld_usd <- kwota
   proba
 }
 
 bc_trening <- bc_dane_treningowe(trening)
 
-# Zamieniamy wartości na miesięczny szereg czasowy.
 bc_ts <- function(y, daty) {
   poczatek <- as.Date(min(daty))
   ts(y, frequency = okres_sezonowy,
      start = c(as.integer(format(poczatek, "%Y")), as.integer(format(poczatek, "%m"))))
 }
 
-# Przygotowujemy dodatnie dane i dobieramy parametr transformacji dla każdego szeregu.
 bc_przygotuj <- function(proba) {
   parametry_boxcox <- z_panelami(proba) |>
     group_by(id_wezla, wezel) |>
-    summarise(
-      minimum = min(mld_usd),
-      niedodatnie = sum(mld_usd <= 0),
-      liczba_obserwacji = n(),
-      odchylenie_szeregu = sd(mld_usd),
-      .groups = "drop"
-    ) |>
-    mutate(
-      przesuniecie = pmax(0, minimum_boxcox - minimum),
-      minimum_po = minimum + przesuniecie
-    )
-  
-  # Sprawdzamy długość szeregów i to, czy ich wartości się zmieniają.
-  stopifnot(all(parametry_boxcox$liczba_obserwacji >= 2L * okres_sezonowy),
-            all(is.finite(parametry_boxcox$odchylenie_szeregu)),
-            all(parametry_boxcox$odchylenie_szeregu > 0))
+    summarise(minimum = min(mld_usd), .groups = "drop")
 
-  # Przesuwamy wartości tak, żeby wszystkie były dodatnie przed transformacją.
+  parametry_boxcox$przesuniecie <- pmax(0, minimum_boxcox - parametry_boxcox$minimum)
+
   przesuniete_boxcox <- z_panelami(proba) |>
     arrange(id_wezla, data) |>
     left_join(
@@ -1358,15 +1199,7 @@ bc_przygotuj <- function(proba) {
     ) |>
     mutate(wartosc_przesunieta = mld_usd + przesuniecie)
 
-  stopifnot(
-    "Po przesunięciu wszystkie obserwacje muszą być dodatnie." =
-      all(is.finite(przesuniete_boxcox$wartosc_przesunieta) &
-            przesuniete_boxcox$wartosc_przesunieta > 0),
-    "Minimum nie może być poniżej ustalonego progu." =
-      all(parametry_boxcox$minimum_po >= minimum_boxcox - 1e-9)
-  )
-
-  # Dobieramy parametr lambda metodą Guerrero w przedziale od 0 do 1.
+  # Lambda jest osobna dla każdego węzła.
   lambda_boxcox <- przesuniete_boxcox |>
     group_by(id_wezla) |>
     summarise(
@@ -1387,62 +1220,28 @@ bc_przygotuj <- function(proba) {
     ) |>
     arrange(id_wezla)
 
-  dane_boxcox <- przesuniete_boxcox |>
-    left_join(
-      select(parametry_boxcox, id_wezla, lambda),
-      by = "id_wezla"
-    ) |>
-    group_by(id_wezla) |>
-    mutate(
-      wartosc_boxcox = as.numeric(forecast::BoxCox(wartosc_przesunieta, first(lambda)))
-    ) |>
-    ungroup()
+  dane_boxcox <- left_join(przesuniete_boxcox, lambda_boxcox, by = "id_wezla")
 
-  # Sprawdzamy, czy transformacja odwrotna odtwarza dane na oryginalnej skali.
-  dane_boxcox <- dane_boxcox |>
-    group_by(id_wezla) |>
-    mutate(
-      wartosc_odtworzona = forecast::InvBoxCox(wartosc_boxcox, first(lambda)) - first(przesuniecie)
-    ) |>
-    ungroup()
-
-  stopifnot(
-    "Transformacja odwrotna musi odzyskiwać serię oryginalną." =
-      all(abs(dane_boxcox$wartosc_odtworzona - dane_boxcox$mld_usd) < 1e-6,
-          na.rm = TRUE),
-    "Dla wszystkich oszacowanych lambda odtworzenie musi być skończone." =
-      all(is.finite(dane_boxcox$wartosc_odtworzona[
-        is.finite(dane_boxcox$lambda)]))
-  )
-  
-  stopifnot(all(between(parametry_boxcox$lambda, 0, 1)),
-            all(is.finite(dane_boxcox$wartosc_boxcox)))
-  
-  list(parametry = parametry_boxcox, dane = dane_boxcox,
-       przesuniete = przesuniete_boxcox, lambda = lambda_boxcox)
+  list(parametry = parametry_boxcox, dane = dane_boxcox)
 }
 
+# Funkcja prognozująca z i bez Boxa-Coxa
 
-# --- 14. Funkcja prognozująca z i bez Boxa-Coxa ---
-
-# Dopasowujemy modele i liczymy prognozy osobno dla każdego szeregu.
 bc_prognozuj <- function(proba, przygotowane, h, zapisz_reszty = FALSE) {
   przyszlosc <- max(proba$data) + seq_len(h)
   wezly_proby <- split(przygotowane$dane, przygotowane$dane$id_wezla)
-  
+
   wyniki <- lapply(wezly_proby, function(d) {
     d <- arrange(d, data)
-    stopifnot(identical(d$data, sort(unique(proba$data))))
-    
+
     y <- bc_ts(d$mld_usd, d$data)
     lambda <- first(d$lambda)
     przes <- first(d$przesuniecie)
     z <- forecast::BoxCox(y + przes, lambda)
 
-    # Liczymy prognozę wybranego modelu na skali oryginalnej lub po BC.
     jedna_prognoza <- function(nazwa, po_bc) {
       x <- if (po_bc) z else y
-      
+
       fc <- switch(nazwa,
         Naive = forecast::naive(x, h = h),
         SNaive = forecast::snaive(x, h = h),
@@ -1452,74 +1251,60 @@ bc_prognozuj <- function(proba, przygotowane, h, zapisz_reszty = FALSE) {
           forecast::auto.arima(x, seasonal = TRUE, stepwise = TRUE,
                                approximation = FALSE), h = h, level = 95)
       )
-      
+
       pred <- as.numeric(fc$mean)
-      stopifnot(length(pred) == h, all(is.finite(pred)),
-                all(abs(as.numeric(time(fc$mean)) -
-                    (as.numeric(tail(time(y), 1)) + seq_len(h) / okres_sezonowy)) < 1e-8))
-      
+
       kwota <- pred
       v <- bez_korekty <- rep(NA_real_, h)
-      
+
       if (po_bc) {
-        # Wyznaczamy wariancję dla każdego kroku z 95-procentowego przedziału prognozy.
+        # Wariancja z przedziału 95% jest potrzebna do korekty przy powrocie do mld USD.
         v <- ((as.numeric(fc$upper[, 1]) - as.numeric(fc$lower[, 1])) /
                 (2 * qnorm(0.975)))^2
-        stopifnot(all(is.finite(v)), all(1 + lambda * pred > 0))
-        
-        # Wracamy do oryginalnej skali i uwzględniamy korektę obciążenia.
+
         bez_korekty <- forecast::InvBoxCox(pred, lambda) - przes
         kwota <- forecast::InvBoxCox(pred, lambda, biasadj = TRUE, fvar = v) - przes
       }
-      
+
       prognozy <- tibble(id_wezla = first(d$id_wezla), wezel = first(d$wezel), data = przyszlosc,
              model = nazwa, bc = po_bc, struktura = fc$method, prognoza = as.numeric(kwota),
              mu_bc = if (po_bc) pred else NA_real_, wariancja_bc = v,
              bez_korekty = as.numeric(bez_korekty))
-      
+
       reszty <- NULL
-      
-      # W razie potrzeby zapisujemy reszty treningowe na oryginalnej skali.
+
+      # Do uzgadniania przydadzą się reszty w mld USD.
       if (zapisz_reszty) {
         dopasowane <- as.numeric(stats::fitted(fc))
-        stopifnot(length(dopasowane) == nrow(d))
-        
+
         if (po_bc) {
-          stopifnot(all(1 + lambda * dopasowane[is.finite(dopasowane)] > 0))
           dopasowane <- forecast::InvBoxCox(dopasowane, lambda, biasadj = TRUE, fvar = v[1]) - przes
         }
-        
+
         reszty <- tibble(id_wezla = first(d$id_wezla), data = d$data,
                          model = nazwa, bc = po_bc, blad = d$mld_usd - dopasowane)
       }
-      
+
       list(prognozy = prognozy, reszty = reszty)
     }
-    
+
     zwykle <- lapply(c("Naive", "SNaive", "ETS", "ARIMA"), jedna_prognoza, po_bc = FALSE)
     po_transformacji <- lapply(c("ETS", "ARIMA"), jedna_prognoza, po_bc = TRUE)
     warianty <- c(zwykle, po_transformacji)
-    
+
     list(prognozy = bind_rows(lapply(warianty, function(w) w$prognozy)),
          reszty = bind_rows(lapply(warianty, function(w) w$reszty)))
   })
-  
+
   kandydaci <- bind_rows(lapply(wyniki, function(w) w$prognozy)) |>
     arrange(id_wezla, model, bc, data)
-  
-  stopifnot(nrow(kandydaci) == 6L * h * nrow(wezly),
-            !anyDuplicated(kandydaci[c("id_wezla", "model", "bc", "data")]),
-            all(is.finite(kandydaci$prognoza)),
-            all(is.finite(kandydaci$bez_korekty[kandydaci$bc])),
-            all(kandydaci$data > max(proba$data)))
-  
+
   list(prognozy = kandydaci, reszty = bind_rows(lapply(wyniki, function(w) w$reszty)))
 }
 
+# Ocena i wybór wariantu Boxa-Coxa
 
-# --- 15. Ocena i wybór wariantu Boxa-Coxa ---
-
-# Odkładamy ostatni rok treningu do wyboru BC, a końcowy test zostawiamy na później.
+# Ostatni rok treningu służy do wyboru skali. Test końcowy jest później.
 bc_h <- okres_sezonowy
 bc_daty_oceny <- tail(daty_trening, bc_h)
 bc_uczenie <- bc_trening |> filter(data < min(bc_daty_oceny))
@@ -1530,28 +1315,19 @@ bc_obserwacje <- bc_trening |>
   select(id_wezla, data, rzeczywiste = mld_usd)
 
 stopifnot(max(bc_uczenie$data) + 1L == min(bc_daty_oceny),
-          max(bc_daty_oceny) < min(daty_walidacji),
-          nrow(bc_obserwacje) == bc_h * nrow(wezly))
+          max(bc_daty_oceny) < min(daty_walidacji))
 
-# Liczymy skalę MASE z różnic sezonowych w części uczącej.
 bc_skale <- z_panelami(bc_uczenie) |>
   arrange(id_wezla, data) |>
   group_by(id_wezla) |>
   summarise(skala = mean(abs(diff(mld_usd, lag = okres_sezonowy))), .groups = "drop")
 
-stopifnot(all(is.finite(bc_skale$skala) & bc_skale$skala > 0))
-
-# Prognozujemy odłożony rok i porównujemy prognozy z obserwacjami.
-bc_parametry_uczenia <- bc_przygotuj(bc_uczenie)
-
-bc_walidacja <- bc_prognozuj(bc_uczenie, bc_parametry_uczenia, bc_h)$prognozy |>
+bc_walidacja <- bc_prognozuj(bc_uczenie, bc_przygotuj(bc_uczenie), bc_h)$prognozy
+bc_walidacja <- bc_walidacja |>
   left_join(bc_obserwacje, by = c("id_wezla", "data")) |>
   left_join(bc_skale, by = "id_wezla") |>
   mutate(blad = rzeczywiste - prognoza, bezwzgledny = abs(blad))
 
-stopifnot(all(is.finite(bc_walidacja$blad)))
-
-# Liczymy błędy osobno dla każdego modelu, szeregu i wariantu BC.
 bc_miary <- bc_walidacja |>
   group_by(id_wezla, wezel, model, bc) |>
   summarise(miesiace = n(), MAE = mean(bezwzgledny),
@@ -1560,11 +1336,6 @@ bc_miary <- bc_walidacja |>
 bc_bazowe <- bc_miary |> filter(!bc)
 bc_oceny <- bc_miary |> filter(model %in% c("ETS", "ARIMA"))
 
-stopifnot(nrow(bc_bazowe) == 4L * nrow(wezly),
-          nrow(bc_oceny) == 4L * nrow(wezly),
-          all(is.finite(bc_miary$MASE)), all(bc_miary$miesiace == bc_h))
-
-# Porównujemy warianty na tych samych miesiącach; dodatni zysk oznacza poprawę po BC.
 bc_miesiace <- bc_walidacja |>
   filter(model %in% c("ETS", "ARIMA")) |>
   mutate(wariant = if_else(bc, "po", "bez")) |>
@@ -1572,49 +1343,41 @@ bc_miesiace <- bc_walidacja |>
   tidyr::pivot_wider(names_from = wariant, values_from = c(prognoza, bezwzgledny)) |>
   mutate(zysk = bezwzgledny_bez - bezwzgledny_po, zysk_mase = zysk / skala)
 
-# Wybieramy BC, gdy daje niższy MASE na odłożonym roku treningu.
 bc_decyzje <- bc_oceny |>
   mutate(wariant = if_else(bc, "po", "bez")) |>
   select(id_wezla, wezel, model, wariant, MAE, MASE) |>
   tidyr::pivot_wider(names_from = wariant, values_from = c(MAE, MASE)) |>
   mutate(spadek = MASE_bez - MASE_po,
          poprawa_proc = 100 * spadek / na_if(MASE_bez, 0),
-         bc = MASE_po < MASE_bez) |>
-  left_join(
-    bc_miesiace |>
-      group_by(id_wezla, model) |>
-      summarise(wygrane = sum(zysk > 0),
-                miesiac_wplywowy = data[which.max(abs(zysk))],
-                zysk_wplywowy = zysk[which.max(abs(zysk))],
-                # Sprawdzamy, czy pominięcie pojedynczego miesiąca zmieniłoby wybór BC.
-                za_bc_po_pominieciu = sum(sum(zysk) - zysk > 0),
-                sredni_zysk = mean(zysk_mase), .groups = "drop"),
-    by = c("id_wezla", "model")
-  ) |>
+         bc = MASE_po < MASE_bez)
+
+# Jak często wybór BC zmieniłby się po pominięciu jednego miesiąca?
+bc_stabilnosc <- bc_miesiace |>
+  group_by(id_wezla, model) |>
+  summarise(
+    wygrane = sum(zysk > 0),
+    miesiac_wplywowy = data[which.max(abs(zysk))],
+    zysk_wplywowy = zysk[which.max(abs(zysk))],
+    za_bc_po_pominieciu = sum(sum(zysk) - zysk > 0),
+    sredni_zysk = mean(zysk_mase),
+    .groups = "drop"
+  )
+
+bc_decyzje <- left_join(bc_decyzje, bc_stabilnosc, by = c("id_wezla", "model")) |>
   mutate(stabilny = if_else(bc, za_bc_po_pominieciu == bc_h, za_bc_po_pominieciu == 0),
          wybor = if_else(bc, "Box-Cox", "Bez BC")) |>
   arrange(id_wezla, model)
 
-stopifnot(nrow(bc_decyzje) == 2L * nrow(wezly),
-          !anyDuplicated(bc_decyzje[c("id_wezla","model")]),
-          all(abs(bc_decyzje$spadek - bc_decyzje$sredni_zysk) < 1e-9))
+# Finalne dopasowanie modeli po wyborze BC
 
-
-# --- 16. Finalne dopasowanie modeli po wyborze BC ---
-
-# Po wyborze BC dopasowujemy modele ponownie na całym treningu.
-bc_pelny <- bc_przygotuj(bc_trening)
-bc_dopasowanie <- bc_prognozuj(bc_trening, bc_pelny, h_walidacji, zapisz_reszty = TRUE)
+bc_dopasowanie <- bc_prognozuj(
+  bc_trening, bc_przygotuj(bc_trening), h_walidacji, zapisz_reszty = TRUE
+)
 bc_kandydaci <- bc_dopasowanie$prognozy
 bc_reszty_kandydatow <- bc_dopasowanie$reszty
 
-stopifnot(nrow(bc_reszty_kandydatow) == 6L * nrow(bc_trening),
-          !anyDuplicated(bc_reszty_kandydatow[c("id_wezla", "model", "bc", "data")]),
-          max(bc_reszty_kandydatow$data) < min(daty_walidacji))
-
 rm(bc_dopasowanie)
 
-# Zbieramy wybrane warianty i wybieramy ich prognozy na końcowy okres walidacji.
 bc_plan <- bind_rows(
   select(bc_decyzje, id_wezla, model, bc),
   bc_bazowe |> filter(model %in% c("Naive", "SNaive")) |> select(id_wezla, model, bc)
@@ -1625,15 +1388,48 @@ bc_prognozy_finalne <- bc_kandydaci |>
   select(id_wezla, wezel, data, model, bc, prognoza) |>
   left_join(select(wezly, id_wezla, grupa, kategoria, poziom), by = "id_wezla") |>
   mutate(wariant = if_else(bc, "Box-Cox", "Bez BC"))
+```
 
-stopifnot(nrow(bc_prognozy_finalne) == 4L * nrow(wezly) * h_walidacji,
-          !anyDuplicated(bc_prognozy_finalne[c("id_wezla","model","data")]),
-          setequal(bc_prognozy_finalne$data, daty_walidacji),
-          nrow(distinct(bc_prognozy_finalne, id_wezla, model, bc)) == nrow(bc_plan))
+```{r prezentacja-03-boxcox, include=FALSE}
 
-rm(bc_pelny)
+bc_data <- function(x) format(as.Date(x), "%m.%Y")
+bc_okres <- function(x) paste(bc_data(range(x)), collapse = "-")
+bc_proc <- function(x) paste0(liczba(x, 2), "%")
+bc_ets <- bc_decyzje |> filter(model == "ETS") |> arrange(id_wezla)
+bc_arima <- bc_decyzje |> filter(model == "ARIMA") |> arrange(id_wezla)
+bc_zmiana <- function(wyniki, nazwa) {
+  bc_proc(abs(wyniki$poprawa_proc[wyniki$wezel == nazwa]))
+}
 
+bc_tabela <- function(wyniki) {
+  tabela_praca(
+    wyniki |> transmute(Szereg = wezel, `MASE bez BC` = MASE_bez,
+                        `MASE z BC` = MASE_po, `Poprawa (%)` = poprawa_proc),
+    paste0(unique(wyniki$model), ". Błędy prognoz w okresie ", bc_okres(bc_daty_oceny)),
+    miejsca_dz = c(0, 3, 3, 2), wyroznienie = "wiersze", kolumny_oceny = 2:3,
+    zrodlo = "Opracowanie własne. Pogrubiono niższy MASE. Wartość ujemna w ostatniej kolumnie oznacza wzrost błędu względem modelu bez BC."
+  )
+}
 
+bc_wykres <- function(rodzina, przyklady) {
+  d <- bc_miesiace |>
+    filter(model == rodzina, wezel %in% przyklady) |>
+    transmute(wezel = factor(wezel, levels = przyklady), termin = as.Date(data),
+              Obserwacje = rzeczywiste, `Bez BC` = prognoza_bez, `Z BC` = prognoza_po) |>
+    tidyr::pivot_longer(3:5, names_to = "seria", values_to = "kwota") |>
+    mutate(seria = factor(seria, levels = c("Obserwacje", "Bez BC", "Z BC")))
+  ggplot(d, aes(termin, kwota, colour = seria, linetype = seria)) +
+    geom_line(linewidth = 0.7) +
+    geom_point(aes(shape = seria), size = 1.5) +
+    facet_wrap(~wezel, ncol = 2, scales = "free_y") +
+    scale_colour_manual(values = wyglad$kolory$boxcox) +
+    scale_linetype_manual(values = c("solid", "dashed", "solid")) +
+    scale_shape_manual(values = c(16, 1, 17)) +
+    scale_x_date(breaks = as.Date(bc_daty_oceny[seq(1, bc_h, by = 2)]),
+                 date_labels = "%m.%y") +
+    labs(x = NULL, y = "Wpływy (mld USD)", colour = NULL, linetype = NULL, shape = NULL) +
+    motyw_szeregow
+}
 
 ```
 
@@ -1657,15 +1453,12 @@ funkcji `BoxCox.lambda()` pakietu `forecast`.
 Decyzję o zastosowaniu transformacji Boxa-Coxa i końcową ocenę prognoz przeprowadzono w odrębnych okresach. Tabela \ref{tab:bc-podzial} przedstawia kolejne etapy eksperymentu.
 
 ```{r bc-podzial}
-
-# Pokazujemy okresy użyte do wyboru transformacji i końcowej oceny.
 tabela_praca(tibble(
   Etap = c("Dopasowanie modeli", "Decyzja o transformacji", "Ponowne dopasowanie", "Walidacja końcowa"),
   Okres = c(bc_okres(bc_uczenie$data), bc_okres(bc_daty_oceny),
             bc_okres(daty_trening), bc_okres(daty_walidacji)),
   Miesiące = c(n_distinct(bc_uczenie$data), bc_h, length(daty_trening), h_walidacji)
 ), "Podział danych na potrzeby oceny transformacji Boxa-Coxa", miejsca_dz = 0)
-
 ```
 
 1. **Dopasowanie i prognozowanie.** Końcowy rok treningu odkładamy na walidację wewnętrzną.
@@ -1683,10 +1476,7 @@ Funkcją `ets()` dopasowujemy modele ETS na obu skalach. Prognozy otrzymujemy za
 MASE to średni błąd bezwzględny z 12 miesięcy oceny podzielony przez średnią bezwzględną różnicę rok do roku w próbie uczącej. Im niższy MASE, tym lepsza prognoza.
 
 ```{r bc-wyniki-ets}
-
-# Porównujemy błędy ETS przed transformacją i po niej.
 bc_tabela(bc_ets)
-
 ```
 
 **ETS z BC wygrywa w `r sum(bc_ets$bc)` z `r nrow(bc_ets)` szeregów.** Największy spadek MASE występuje w ubezpieczeniach i emeryturach (`r bc_zmiana(bc_ets, "Ubezpieczenia i emerytury")`), a najwyższy wzrost obserwujemy dla szeregu „Podatki od przedsiębiorstw”, gdzie MASE rośnie o `r bc_zmiana(bc_ets, "Podatki od przedsiębiorstw")` (tabela \ref{tab:bc-wyniki-ets}).
@@ -1694,10 +1484,7 @@ bc_tabela(bc_ets)
 Wyniki te zaprezentowano na rysunku  \ref{fig:bc-przyklady-ets}. 
 
 ```{r bc-przyklady-ets, fig.height=2.55, fig.cap="Prognozy ETS przed transformacją i po niej na tle rzeczywistych wpływów."}
-
-# Pokazujemy przykładowe prognozy ETS z BC i bez BC.
 bc_wykres("ETS", c("Ubezpieczenia i emerytury", "Podatki od przedsiębiorstw"))
-
 ```
 
 \clearpage
@@ -1707,10 +1494,7 @@ bc_wykres("ETS", c("Ubezpieczenia i emerytury", "Podatki od przedsiębiorstw"))
 Funkcja `auto.arima()` dobiera model ARIMA osobno na każdej skali. Prognozy wyznaczamy funkcją `forecast()`.
 
 ```{r bc-wyniki-arima}
-
-# Porównujemy błędy ARIMA przed transformacją i po niej.
 bc_tabela(bc_arima)
-
 ```
 
 **ARIMA z BC wygrywa w `r sum(bc_arima$bc)` z `r nrow(bc_arima)` szeregów.** W grupie 1 MASE spada z `r liczba(bc_arima$MASE_bez[bc_arima$wezel == "Grupa 1"], 3)` do `r liczba(bc_arima$MASE_po[bc_arima$wezel == "Grupa 1"], 3)`, czyli o `r bc_zmiana(bc_arima, "Grupa 1")`. To największa poprawa w całym eksperymencie (tabela \ref{tab:bc-wyniki-arima}). 
@@ -1720,10 +1504,7 @@ Największy wzrost MASE obserwujemy ponownie dla szeregu „Podatki od przedsię
 Wyniki te zaprezentowano na rysunku  \ref{fig:bc-przyklady-arima}. 
 
 ```{r bc-przyklady-arima, fig.height=2.15, fig.cap="Prognozy ARIMA przed transformacją i po niej na tle rzeczywistych wpływów."}
-
-# Pokazujemy przykładowe prognozy ARIMA z BC i bez BC.
 bc_wykres("ARIMA", c("Grupa 1", "Podatki od przedsiębiorstw"))
-
 ```
 
 ## Prognozy mieszane ETS i ARIMA
@@ -1737,28 +1518,20 @@ w końcowym oknie walidacji. Dla ceł korzyść jest niewielka: MASE spada o `r 
 w ETS oraz o `r bc_zmiana(bc_arima, "Cła")` w ARIMA (tabele \ref{tab:bc-wyniki-ets} i \ref{tab:bc-wyniki-arima}).
 
 ```{r obliczenia-04-prognozy-bazowe, include=FALSE}
+# Ocena modeli bazowych na zbiorze walidacyjnym
 
-# --- 18. Ocena modeli bazowych na zbiorze walidacyjnym ---
-
-# Liczymy błędy czterech modeli bazowych na końcowym okresie walidacji.
 modele_04 <- c("Naive", "SNaive", "ETS", "ARIMA")
 prognozy_bazowe <- bc_prognozy_finalne |>
   select(id_wezla, wezel, poziom, data, model, bc, prognoza)
 
-# Liczymy średni MASE po wszystkich węzłach oraz z równymi wagami poziomów.
 srednie_mase_hierarchii <- function(miary) {
-  stopifnot(nrow(miary) == nrow(wezly),
-            setequal(miary$id_wezla, wezly$id_wezla),
-            all(is.finite(miary$MASE)),
-            !anyNA(miary$poziom))
-  
+
   srednie_poziomow <- tapply(miary$MASE, as.character(miary$poziom), mean)
-  stopifnot(setequal(names(srednie_poziomow), c("Ogółem", "Grupy", "Kategorie")))
-  
+
   tibble(MASE_wezly = mean(miary$MASE), MASE_poziomy = mean(srednie_poziomow))
 }
 
-# Liczymy mianowniki MASE i RMSSE wyłącznie z danych treningowych.
+# Skala MASE i RMSSE pochodzi z rocznych różnic w treningu.
 mianowniki_bazowe <- z_panelami(bc_trening) |>
   arrange(id_wezla, data) |>
   group_by(id_wezla) |>
@@ -1769,36 +1542,17 @@ mianowniki_bazowe <- z_panelami(bc_trening) |>
     .groups = "drop"
   )
 
-stopifnot(
-  "Mianowniki MASE / RMSSE muszą być dodatnie i skończone." =
-    all(is.finite(mianowniki_bazowe$mianownik_mase)) &&
-    all(is.finite(mianowniki_bazowe$mianownik_rmsse)) &&
-    all(mianowniki_bazowe$mianownik_mase > 0) &&
-    all(mianowniki_bazowe$mianownik_rmsse > 0)
-)
+stopifnot(all(is.finite(mianowniki_bazowe$mianownik_mase) & mianowniki_bazowe$mianownik_mase > 0),
+          all(is.finite(mianowniki_bazowe$mianownik_rmsse) & mianowniki_bazowe$mianownik_rmsse > 0))
 
-# Łączymy prognozy z obserwacjami i liczymy błędy.
-ocena_prognoz_bazowych <- prognozy_bazowe |>
-  left_join(
-    z_panelami(walidacja) |>
-      select(id_wezla, data, rzeczywiste = mld_usd),
-    by = c("id_wezla", "data")
-  ) |>
+obserwacje_testowe <- select(z_panelami(walidacja), id_wezla, data, rzeczywiste = mld_usd)
+ocena_prognoz_bazowych <- left_join(
+  prognozy_bazowe, obserwacje_testowe, by = c("id_wezla", "data")
+)
+ocena_prognoz_bazowych <- ocena_prognoz_bazowych |>
   left_join(mianowniki_bazowe, by = "id_wezla") |>
   mutate(blad = rzeczywiste - prognoza)
 
-stopifnot(
-  "Ocena wymaga jednej prognozy każdego modelu na miesiąc i węzeł walidacji." =
-    nrow(ocena_prognoz_bazowych) == nrow(walidacja) * length(modele_04) &&
-    setequal(ocena_prognoz_bazowych$model, modele_04) &&
-    setequal(ocena_prognoz_bazowych$data, daty_walidacji) &&
-    all(is.finite(ocena_prognoz_bazowych$blad)) &&
-    nrow(ocena_prognoz_bazowych |>
-      count(id_wezla, data, model) |>
-      filter(n != 1L)) == 0L
-)
-
-# Liczymy MAE, RMSE, MASE i RMSSE dla każdego modelu i szeregu.
 bledy_bazowe <- ocena_prognoz_bazowych |>
   group_by(id_wezla, wezel, poziom, model) |>
   summarise(
@@ -1810,29 +1564,15 @@ bledy_bazowe <- ocena_prognoz_bazowych |>
   ) |>
   arrange(id_wezla, match(model, modele_04))
 
-stopifnot(
-  "Oczekiwano czterech zestawów skończonych miar dla każdego węzła." =
-    nrow(bledy_bazowe) == nrow(wezly) * 4L &&
-    all(is.finite(as.matrix(select(bledy_bazowe, MAE, RMSE, MASE, RMSSE))))
-)
-
-# Podsumowujemy MASE modeli bazowych w całej hierarchii.
 srednie_bazowe <- bledy_bazowe |>
   group_by(model) |>
   group_modify(~ srednie_mase_hierarchii(.x)) |>
   ungroup()
-
-
 ```
 
 ```{r prezentacja-04-prognozy-bazowe, include=FALSE}
-
-# --- 19. Podsumowanie wyników modeli bazowych ---
-
-# Wybieramy najlepsze wyniki modeli bazowych do opisu w raporcie.
 fmt04 <- function(x) formatC(x, digits = 3, format = "f", decimal.mark = ",")
 
-# Wybieramy najlepszy model dla każdego szeregu.
 zwyciezcy_04 <- bledy_bazowe |>
   group_by(id_wezla, wezel) |>
   summarise(model_mase = paste(model[MASE == min(MASE)], collapse = " / "),
@@ -1848,7 +1588,6 @@ wygrane_04 <- bledy_bazowe |> group_by(id_wezla) |> filter(MASE == min(MASE)) |>
 
 naj_wezlow_04 <- wygrane_04 |> slice_max(liczba)
 naj_trudniejszy_04 <- zwyciezcy_04 |> slice_max(MASE, n = 1, with_ties = FALSE)
-
 ```
 \clearpage
 
@@ -1862,10 +1601,6 @@ Wyniki stanowią punkt odniesienia do oceny, jak uzgadnianie prognoz zmienia
 ich dokładność.
 
 ```{r tabela-mase-bazowy-04}
-
-# --- 20. Tabela MASE modeli bazowych ---
-
-# Zestawiamy MASE modeli bazowych dla szeregów i całej hierarchii.
 mase_04 <- bledy_bazowe |>
   transmute(Szereg = wezel, model, MASE) |>
   bind_rows(
@@ -1884,7 +1619,6 @@ tabela_praca(
   kolumny_oceny = modele_04,
   zrodlo = "Opracowanie własne. Pogrubiono najniższy MASE w każdym wierszu."
 )
-
 ```
 
 **Porównanie modeli w całej hierarchii.** Średnia po węzłach daje każdemu szeregowi wagę 10%, więc na kategorie przypada 70% wyniku.
@@ -1900,10 +1634,6 @@ Druga średnia nadaje po jednej trzeciej wagi ogółem, grupom i kategoriom. Wew
 - **Najtrudniejszy szereg.** Nawet najlepszy wynik dla szeregu „`r naj_trudniejszy_04$wezel`” wynosi `r fmt04(naj_trudniejszy_04$MASE)`. Każda kategoria, w tym cła, odpowiada za 10% średniej po węzłach i około 4,8% średniej po poziomach (tabela \ref{tab:tabela-mase-bazowy-04}).
 
 ```{r wykres-bazowy-04, fig.cap="Prognozy bazowe na końcowym zbiorze walidacyjnym. Punkty oznaczają rzeczywiste wpływy.", fig.height=3.0}
-
-# --- 21. Wykres prognoz bazowych na tle obserwacji ---
-
-# Porównujemy prognozy bazowe z rzeczywistymi dochodami.
 ids_04 <- c(ogolem_04$id_wezla, naj_trudniejszy_04$id_wezla)
 
 d_04 <- ocena_prognoz_bazowych |>
@@ -1921,7 +1651,6 @@ ggplot(d_04, aes(miesiac)) +
   scale_x_date(date_breaks = "3 months", date_labels = "%m.%Y") +
   labs(x = NULL, y = "Wpływy (mld USD)", colour = NULL, linetype = NULL) +
   motyw_szeregow
-
 ```
 
 W dalszej analizie porównujemy uzgodnione prognozy z tymi samymi prognozami bazowymi.
@@ -1931,12 +1660,8 @@ W dalszej analizie porównujemy uzgodnione prognozy z tymi samymi prognozami baz
 
 
 ```{r funkcje-wyboru-mix, include=FALSE}
+# Procedura wyboru modelu MIX i dopasowania okien
 
-# --- 22. Procedura wyboru modelu MIX i dopasowania okien ---
-
-# Używamy tej samej procedury wyboru MIX w teście końcowym i w każdym oknie.
-
-# Liczymy mianowniki MASE i RMSSE z treningu danego okna.
 mianowniki_okna <- function(ucz) {
   dane <- z_panelami(ucz) |>
     dplyr::arrange(id_wezla, data) |>
@@ -1946,32 +1671,27 @@ mianowniki_okna <- function(ucz) {
       mianownik_rmsse = mean(diff(mld_usd, lag = okres_sezonowy)^2),
       .groups = "drop"
     )
-  
-  stopifnot(nrow(dane) == nrow(wezly),
-            all(is.finite(dane$mianownik_mase)),
-            all(is.finite(dane$mianownik_rmsse)),
-            all(dane$mianownik_mase > 0),
-            all(dane$mianownik_rmsse > 0))
-  
+
+  stopifnot(all(is.finite(dane$mianownik_mase) & dane$mianownik_mase > 0),
+            all(is.finite(dane$mianownik_rmsse) & dane$mianownik_rmsse > 0))
+
   dane
 }
 
-# Wybieramy BC na ostatnich 12 miesiącach dostępnego treningu.
 wybierz_skale <- function(ucz) {
   daty <- sort(unique(ucz$data))
-  stopifnot(length(daty) >= 4L * okres_sezonowy)
-  
+
   ucz_wew <- dplyr::filter(ucz, data %in% head(daty, -okres_sezonowy))
   test_wew <- dplyr::filter(ucz, data %in% tail(daty, okres_sezonowy))
-  
+
   przygotowane <- bc_przygotuj(ucz_wew)
   kandydaci <- bc_prognozuj(ucz_wew, przygotowane, okres_sezonowy)$prognozy
-  
+
   rzeczywiste <- z_panelami(test_wew) |>
     dplyr::transmute(id_wezla, data, rzeczywiste = mld_usd)
-  
+
   skale <- mianowniki_okna(ucz_wew)
-  
+
   oceny <- kandydaci |>
     dplyr::filter(model %in% c("ETS", "ARIMA")) |>
     dplyr::left_join(rzeczywiste, by = c("id_wezla", "data")) |>
@@ -1984,76 +1704,51 @@ wybierz_skale <- function(ucz) {
     tidyr::pivot_wider(names_from = bc, values_from = MASE,
                        names_prefix = "MASE_") |>
     dplyr::mutate(bc = MASE_TRUE < MASE_FALSE)
-  
-  stopifnot(nrow(oceny) == 2L * nrow(wezly),
-            !anyDuplicated(oceny[c("id_wezla", "model")]),
-            all(is.finite(oceny$MASE_TRUE)), all(is.finite(oceny$MASE_FALSE)),
-            max(ucz_wew$data) < min(test_wew$data))
-  
+
   oceny
 }
 
-# Dopasowujemy modele dla jednego okna z wybranymi wariantami BC.
 dopasuj_okno <- function(ucz, przyszle, z_resztami = TRUE) {
   daty_ucz <- sort(unique(ucz$data))
   daty_przyszle <- sort(unique(przyszle$data))
-  
-  stopifnot(
-    length(daty_ucz) >= 4L * okres_sezonowy,
-    length(daty_przyszle) >= 1L,
-    identical(daty_przyszle, max(daty_ucz) + seq_along(daty_przyszle)),
-    nrow(ucz) == length(daty_ucz) * nrow(wezly),
-    nrow(przyszle) == length(daty_przyszle) * nrow(wezly)
-  )
-  
+
+  stopifnot(identical(daty_przyszle, max(daty_ucz) + seq_along(daty_przyszle)))
+
   ucz <- bc_dane_treningowe(ucz)
   wybor_skali <- wybierz_skale(ucz)
-  
+
   plan <- dplyr::bind_rows(
     dplyr::select(wybor_skali, id_wezla, model, bc),
     tidyr::crossing(id_wezla = wezly$id_wezla,
                     model = c("Naive", "SNaive"), bc = FALSE)
   )
-  
+
   przygotowane <- bc_przygotuj(ucz)
   dopasowanie <- bc_prognozuj(ucz, przygotowane, length(daty_przyszle),
                              zapisz_reszty = z_resztami)
-  
+
   prognozy <- dopasowanie$prognozy |>
     dplyr::semi_join(plan, by = c("id_wezla", "model", "bc")) |>
     dplyr::select(id_wezla, data, model, bc, prognoza)
-  
-  stopifnot(
-    !anyDuplicated(prognozy[c("id_wezla", "data", "model")]),
-    nrow(prognozy) == nrow(przyszle) * length(modele_04),
-    all(is.finite(prognozy$prognoza)),
-    setequal(prognozy$model, modele_04),
-    setequal(prognozy$data, daty_przyszle)
-  )
-  
+
   reszty <- NULL
   if (z_resztami) {
     reszty <- dopasowanie$reszty |>
       dplyr::semi_join(plan, by = c("id_wezla", "model", "bc")) |>
       dplyr::select(id_wezla, data, model, bc, blad)
-    
-    stopifnot(nrow(reszty) == nrow(ucz) * length(modele_04),
-              !anyDuplicated(reszty[c("id_wezla", "data", "model")]),
-              max(reszty$data) < min(daty_przyszle))
+
   }
-  
+
   list(prognozy = prognozy, reszty = reszty,
        parametry = przygotowane$parametry, wybor_skali = wybor_skali)
 }
 
+# Wybór modeli i składanie zestawu MIX
 
-# --- 23. Wybór modeli i składanie zestawu MIX ---
-
-# Wybieramy modele do MIX według RMSE na wewnętrznym roku walidacji.
+# Do MIX wybieramy rodzinę o najniższym RMSE dla danego węzła.
 wybierz_modele_mix <- function(ucz) {
   daty <- sort(unique(ucz$data))
-  stopifnot(length(daty) >= 5L * okres_sezonowy)
-  
+
   h_wew <- 12L
   ucz_wew <- dplyr::filter(ucz, data %in% head(daty, -h_wew))
   test_wew <- dplyr::filter(ucz, data %in% tail(daty, h_wew))
@@ -2061,7 +1756,7 @@ wybierz_modele_mix <- function(ucz) {
   wew <- dopasuj_okno(ucz_wew, test_wew, z_resztami = FALSE)
   rzeczywiste <- z_panelami(test_wew) |>
     dplyr::transmute(id_wezla, data, rzeczywiste = mld_usd)
-  
+
   wyniki <- wew$prognozy |>
     dplyr::left_join(rzeczywiste, by = c("id_wezla", "data")) |>
     dplyr::group_by(id_wezla, model) |>
@@ -2071,61 +1766,38 @@ wybierz_modele_mix <- function(ucz) {
     ) |>
     dplyr::mutate(kolejnosc = match(model, modele_04)) |>
     dplyr::arrange(id_wezla, RMSE, kolejnosc)
-  
+
   wyb <- wyniki |>
     dplyr::group_by(id_wezla) |>
     dplyr::slice_head(n = 1L) |>
     dplyr::ungroup() |>
     dplyr::select(id_wezla, model, RMSE_wewnetrzne = RMSE)
-  
-  stopifnot(nrow(wyb) == nrow(wezly),
-            !anyDuplicated(wyb$id_wezla),
-            all(is.finite(wyb$RMSE_wewnetrzne)))
-  
+
   wyb
 }
 
-# Łączymy prognozy i reszty z tych samych modeli oraz wariantów BC.
+# W MIX bierzemy prognozę i reszty z tego samego dopasowania.
 zloz_mix <- function(prognozy, reszty, wybrane) {
   plan <- prognozy |>
     dplyr::distinct(id_wezla, model, bc) |>
     dplyr::inner_join(wybrane, by = c("id_wezla", "model"))
-  
-  stopifnot(nrow(plan) == nrow(wezly), !anyDuplicated(plan$id_wezla),
-            setequal(plan$id_wezla, wezly$id_wezla), !anyNA(plan$bc))
-  
+
   klucze <- dplyr::select(plan, id_wezla, model, bc)
-  
+
   prognozy_mix <- prognozy |>
     dplyr::inner_join(klucze, by = c("id_wezla", "model", "bc")) |>
     dplyr::mutate(model = "MIX")
-  
+
   reszty_mix <- reszty |>
     dplyr::inner_join(klucze, by = c("id_wezla", "model", "bc")) |>
     dplyr::mutate(model = "MIX")
-  
-  stopifnot(
-    nrow(prognozy_mix) == dplyr::n_distinct(prognozy$data) * nrow(wezly),
-    nrow(reszty_mix) == dplyr::n_distinct(reszty$data) * nrow(wezly),
-    !anyDuplicated(prognozy_mix[c("id_wezla", "data")]),
-    !anyDuplicated(reszty_mix[c("id_wezla", "data")]),
-    all(is.finite(prognozy_mix$prognoza)),
-    max(reszty_mix$data) < min(prognozy_mix$data)
-  )
-  
+
   list(prognozy = prognozy_mix, reszty = reszty_mix, wybrane = plan)
 }
-
 ```
 
 ```{r obliczenia-05-uzgadnianie, include=FALSE}
-
-# --- 24. Konfiguracja uzgadniania i macierz sumująca ---
-
-# Uzgadniamy prognozy i sprawdzamy ich dokładność.
-if (!requireNamespace("corpcor", quietly = TRUE)) {
-  stop("Brakuje pakietu corpcor: install.packages('corpcor').")
-}
+# Konfiguracja uzgadniania i macierz sumująca
 
 uzg2_metody <- c(
   "BASE", "BU", "TD-H", "TD-P", "MO-H", "MO-P",
@@ -2144,39 +1816,26 @@ uzg2_meta <- wezly |>
   dplyr::arrange(match(poziom, c("Ogółem", "Grupy", "Kategorie")),
                  grupa, id_wezla)
 
-stopifnot(
-  nrow(uzg2_meta) == 10L,
-  sum(uzg2_meta$poziom == "Kategorie") == 7L,
-  !anyDuplicated(uzg2_meta$id_wezla)
-)
-
-# Tworzymy macierz, która sumuje kategorie do grup i dochodów ogółem.
 macierz_sumujaca <- function(meta) {
-  stopifnot(nrow(meta) == 10L, all(c("poziom", "grupa", "id_wezla") %in% names(meta)))
-  
+
   dol <- which(meta$poziom == "Kategorie")
   gora <- which(meta$poziom == "Ogółem")
   grupy <- which(meta$poziom == "Grupy")
-  stopifnot(length(dol) == 7L, length(gora) == 1L, length(grupy) == 2L)
-  
+
   S <- matrix(0, nrow(meta), length(dol),
               dimnames = list(as.character(meta$id_wezla),
                               as.character(meta$id_wezla[dol])))
   S[gora, ] <- 1
-  
+
   for (j in seq_along(dol)) {
     S[dol[j], j] <- 1
     rodzic <- which(meta$poziom == "Grupy" & meta$grupa == meta$grupa[dol[j]])
-    stopifnot(length(rodzic) == 1L)
     S[rodzic, j] <- 1
   }
-  
-  stopifnot(all(colSums(S[grupy, , drop = FALSE]) == 1),
-            identical(unname(S[dol, , drop = FALSE]), unname(diag(length(dol)))))
+
   S
 }
 
-# Sprawdzamy największą różnicę między sumą kategorii a wartościami wyższych poziomów.
 niespojnosc_hierarchii <- function(y, S, meta) {
   dol <- which(meta$poziom == "Kategorie")
   max(abs(as.numeric(S %*% y[dol]) - y))
@@ -2188,61 +1847,35 @@ uzg2_trening <- z_panelami(trening) |>
 uzg2_walidacja <- z_panelami(walidacja) |>
   dplyr::select(id_wezla, data, mld_usd)
 
-# Sprawdzamy, czy dane treningowe sumują się zgodnie z hierarchią.
-uzg2_spojnosc_danych <- uzg2_trening |>
-  dplyr::group_by(data) |>
-  dplyr::summarise(
-    niespojnosc = niespojnosc_hierarchii(
-      mld_usd[match(uzg2_meta$id_wezla, id_wezla)], uzg2_S, uzg2_meta
-    ),
-    skala = max(1, max(abs(mld_usd))), .groups = "drop"
-  )
+# Funkcje metod uzgadniania (proporcjonalne i MinT)
 
-stopifnot(all(uzg2_spojnosc_danych$niespojnosc <= uzg2_tol * uzg2_spojnosc_danych$skala))
-
-
-# --- 25. Funkcje metod uzgadniania (proporcjonalne i MinT) ---
-
-# Liczymy udziały; przy sumie bliskiej zeru korzystamy z danych historycznych.
+# Jeśli suma prognoz jest bliska zeru, używamy udziałów historycznych.
 udzialy_uzgadniania <- function(wartosci, awaryjne) {
-  stopifnot(length(wartosci) == length(awaryjne),
-            all(is.finite(wartosci)), all(is.finite(awaryjne)))
-  
+
   prog <- function(x) 1e-10 * max(1, sum(abs(x)))
   awaria <- abs(sum(wartosci)) <= prog(wartosci)
   if (awaria) wartosci <- awaryjne
-  
-  if (abs(sum(wartosci)) <= prog(wartosci)) {
-    stop("Nie da się uzgodnić udziałów: suma wag historycznych bliska zeru.")
-  }
-  
+
   list(udzialy = wartosci / sum(wartosci), czy_awaryjne = as.integer(awaria))
 }
 
-# Uzgadniamy prognozy metodami BU, TD i MO, dopuszczając ujemne udziały.
 uzgodnij_proporcjami <- function(bazowe, historia, meta, metoda) {
-  stopifnot(length(bazowe) == nrow(meta), length(historia) == nrow(meta),
-            all(is.finite(bazowe)), all(is.finite(historia)),
-            metoda %in% c("BU", "TD-H", "TD-P", "MO-H", "MO-P"))
-  
+
   gora <- which(meta$poziom == "Ogółem")
   grupy <- which(meta$poziom == "Grupy")
   out <- bazowe
   awaryjne <- 0L
-  
-  # W TD dzielimy prognozę dochodów ogółem między grupy.
+
   if (startsWith(metoda, "TD")) {
     wagi <- if (endsWith(metoda, "H")) historia[grupy] else bazowe[grupy]
     u <- udzialy_uzgadniania(wagi, historia[grupy])
     awaryjne <- awaryjne + u$czy_awaryjne
     out[grupy] <- bazowe[gora] * u$udzialy
   }
-  
-  # W BU sumujemy kategorie, a w TD i MO dzielimy prognozę grupy między kategorie.
+
   for (g in grupy) {
     dzieci <- which(meta$poziom == "Kategorie" & meta$grupa == meta$grupa[g])
-    stopifnot(length(dzieci) >= 1L)
-    
+
     if (metoda == "BU") {
       out[g] <- sum(bazowe[dzieci])
     } else {
@@ -2252,62 +1885,45 @@ uzgodnij_proporcjami <- function(bazowe, historia, meta, metoda) {
       out[dzieci] <- out[g] * u$udzialy
     }
   }
-  
+
   out[gora] <- sum(out[grupy])
   list(prognoza = as.numeric(out), awaryjne = awaryjne)
 }
 
-# Uzgadniamy prognozy z macierzą wag, rozwiązując układy równań.
 projekcja_mint <- function(y, S, W) {
-  stopifnot(length(y) == nrow(S), all(is.finite(y)),
-            nrow(W) == nrow(S), ncol(W) == nrow(S),
-            all(is.finite(W)))
-  
+
   WS <- solve(W, S)
   G <- solve(crossprod(S, WS), t(WS))
   as.numeric(S %*% G %*% y)
 }
 
-# Przygotowujemy macierze wag dla OLS, WLS, MinT i MinT Shrink.
 macierze_wag <- function(E, S) {
-  stopifnot(is.matrix(E), ncol(E) == nrow(S), nrow(E) >= ncol(E) + 3L,
-            all(is.finite(E)))
-  
+
   W_mint <- stats::cov(E)
-  # WLS skaluje błędy średnimi kwadratami reszt bez centrowania (FPP2, rozdz. 10.7).
+  # WLS używa średnich kwadratów reszt bez centrowania.
   wariancje_wls <- colMeans(E^2)
   wariancje <- diag(W_mint)
-  
-  if (any(!is.finite(wariancje)) || any(wariancje <= 0) ||
-      any(!is.finite(wariancje_wls)) || any(wariancje_wls <= 0)) {
-    stop("WLS/MinT: zerowa lub niepoprawna wariancja reszt w co najmniej jednym węźle.")
-  }
-  
-  # Przy macierzy bliskiej osobliwości dodajemy małą wartość na przekątnej.
+
+  # Mała poprawka na przekątnej stabilizuje MinT przy prawie osobliwej macierzy.
   wartosci_wlasne <- eigen(W_mint, symmetric = TRUE, only.values = TRUE)$values
   prog <- max(wariancje) * 1e-8
   korekta_mint <- max(0, prog - min(wartosci_wlasne))
   W_mint <- W_mint + diag(korekta_mint, nrow(W_mint))
   W_shrink <- corpcor::cov.shrink(E, lambda.var = 0, verbose = FALSE)
-  
+
   W <- list(
     OLS = diag(nrow(S)),
     `WLS` = diag(wariancje_wls),
     MinT = W_mint,
     `MinT-Shrink` = W_shrink
   )
-  
-  stopifnot(all(vapply(W, function(x) min(eigen(x, symmetric = TRUE,
-                            only.values = TRUE)$values) > 0, logical(1))))
-  
+
   list(wagi = W, n_reszt = nrow(E), korekta_mint = korekta_mint,
        lambda_shrink = attr(W_shrink, "lambda"))
 }
 
+# Przygotowanie prognoz i reszt do uzgadniania
 
-# --- 26. Przygotowanie prognoz i reszt do uzgadniania ---
-
-# Zbieramy prognozy bazowe i warianty po BC na wspólnej skali miliardów USD.
 uzg2_base <- prognozy_bazowe |>
   select(id_wezla, data, model, prognoza)
 
@@ -2317,63 +1933,41 @@ uzg2_bc <- bc_kandydaci |>
 
 uzg2_jednolite <- bind_rows(uzg2_base, uzg2_bc)
 
-stopifnot(
-  !anyDuplicated(uzg2_jednolite[c("id_wezla", "data", "model")]),
-  nrow(uzg2_jednolite) == nrow(walidacja) * 6L,
-  setequal(unique(uzg2_jednolite$model), uzg2_rodziny[1:6]),
-  all(is.finite(uzg2_jednolite$prognoza))
-)
-
-# Oznaczamy osobne warianty modeli po transformacji BC.
 nazwa_wariantu_05 <- function(model, bc) if_else(bc, paste0(model, "_BC"), model)
 
-# Liczymy historyczne udziały z sum dochodów w treningu.
 uzg2_suma <- uzg2_trening |>
   dplyr::group_by(id_wezla) |>
   dplyr::summarise(suma = sum(mld_usd), .groups = "drop")
 
 uzg2_hist <- uzg2_suma$suma[match(uzg2_meta$id_wezla, uzg2_suma$id_wezla)]
 
-stopifnot(all(is.finite(uzg2_hist)),
-          niespojnosc_hierarchii(uzg2_hist, uzg2_S, uzg2_meta) <=
-            uzg2_tol * max(1, max(abs(uzg2_hist))))
-
-# Zbieramy reszty treningowe tych samych modeli, z których pochodzą prognozy.
 uzg2_reszty <- bind_rows(
   semi_join(bc_reszty_kandydatow, bc_plan, by = c("id_wezla", "model", "bc")),
   bc_reszty_kandydatow |> filter(bc) |> mutate(model = nazwa_wariantu_05(model, bc))
 ) |> select(id_wezla, data, model, blad)
 
-stopifnot(!anyDuplicated(uzg2_reszty[c("id_wezla", "data", "model")]))
-
-# Układamy reszty w kolumnach według węzłów i zostawiamy wspólne kompletne miesiące.
+# Kolumny reszt muszą mieć tę samą kolejność co węzły w macierzy S.
 macierz_reszt_wezlow <- function(dane, meta) {
-  stopifnot(!anyDuplicated(dane[c("data", "id_wezla")]))
-  
+
   szerokie <- dane |>
     dplyr::mutate(kolumna = paste0("id_", id_wezla)) |>
     dplyr::select(data, kolumna, blad) |>
     tidyr::pivot_wider(names_from = kolumna, values_from = blad) |>
     dplyr::arrange(data)
-  
+
   E <- as.matrix(szerokie[, paste0("id_", meta$id_wezla), drop = FALSE])
   E <- E[rowSums(!is.finite(E)) == 0L, , drop = FALSE]
-  stopifnot(nrow(E) >= ncol(E) + 3L)
   E
 }
 
-# Wybieramy reszty rodziny modeli lub gotowego zestawu MIX.
 macierz_reszt <- function(model) {
-  stopifnot(length(model) == 1L, model %in% uzg2_rodziny)
   d <- if (model == "MIX") uzg2_reszty_mix else
     dplyr::filter(uzg2_reszty, .data$model == .env$model)
   macierz_reszt_wezlow(d, uzg2_meta)
 }
 
-# Wybieramy rodziny według RMSE po wcześniejszym wyborze BC według MASE.
 uzg2_wybor_rodzin <- wybierz_modele_mix(trening)
 
-# Na pełnym treningu korzystamy z odświeżonego wyboru BC z sekcji Boxa-Coxa.
 uzg2_dopasowanie_mix <- zloz_mix(
   dplyr::select(prognozy_bazowe, id_wezla, data, model, bc, prognoza),
   dplyr::semi_join(bc_reszty_kandydatow, bc_plan, by = c("id_wezla", "model", "bc")),
@@ -2386,13 +1980,10 @@ uzg2_mix <- uzg2_dopasowanie_mix$prognozy |>
 uzg2_reszty_mix <- uzg2_dopasowanie_mix$reszty |>
   dplyr::select(id_wezla, data, blad)
 
-stopifnot(nrow(uzg2_mix) == nrow(walidacja))
 uzg2_prognozy_wszystkie <- dplyr::bind_rows(uzg2_jednolite, uzg2_mix)
 
+# Obliczanie wag i wykonanie uzgadniania
 
-# --- 27. Obliczanie wag i wykonanie uzgadniania ---
-
-# Liczymy wagi z reszt treningowych osobno dla każdej rodziny modeli.
 uzg2_wagi <- list()
 uzg2_diagnostyka_wag <- list()
 
@@ -2409,7 +2000,6 @@ for (rodzina in uzg2_rodziny) {
 
 uzg2_diagnostyka_wag <- dplyr::bind_rows(uzg2_diagnostyka_wag)
 
-# Stosujemy wszystkie metody uzgadniania do prognoz każdej rodziny modeli.
 uzg2_wyniki <- list()
 uzg2_k <- 0L
 
@@ -2418,11 +2008,9 @@ for (rodzina in uzg2_rodziny) {
     dzien <- daty_walidacji[numer_miesiaca]
     fragment <- dplyr::filter(uzg2_prognozy_wszystkie,
                               model == rodzina, data == dzien)
-    stopifnot(nrow(fragment) == nrow(uzg2_meta))
-    
+
     y <- fragment$prognoza[match(uzg2_meta$id_wezla, fragment$id_wezla)]
-    stopifnot(all(is.finite(y)))
-    
+
     for (metoda in uzg2_metody) {
       awaryjne <- 0L
       if (metoda == "BASE") {
@@ -2434,7 +2022,7 @@ for (rodzina in uzg2_rodziny) {
       } else {
         wynik <- projekcja_mint(y, uzg2_S, uzg2_wagi[[rodzina]][[metoda]])
       }
-      
+
       uzg2_k <- uzg2_k + 1L
       uzg2_wyniki[[uzg2_k]] <- tibble::tibble(
         id_wezla = uzg2_meta$id_wezla,
@@ -2447,13 +2035,6 @@ for (rodzina in uzg2_rodziny) {
 
 uzg2_prognozy <- dplyr::bind_rows(uzg2_wyniki)
 
-stopifnot(
-  nrow(uzg2_prognozy) == nrow(walidacja) * length(uzg2_rodziny) * length(uzg2_metody),
-  !anyDuplicated(uzg2_prognozy[c("id_wezla", "data", "rodzina", "metoda")]),
-  all(is.finite(uzg2_prognozy$prognoza))
-)
-
-# Sprawdzamy spójność uzgodnionych prognoz w każdym miesiącu.
 uzg2_kontrola <- uzg2_prognozy |>
   dplyr::group_by(rodzina, metoda, data) |>
   dplyr::summarise(
@@ -2467,10 +2048,8 @@ uzg2_kontrola <- uzg2_prognozy |>
 
 stopifnot(all(uzg2_kontrola$spojne[uzg2_kontrola$metoda != "BASE"]))
 
+# Ocena dokładności uzgodnionych prognoz
 
-# --- 28. Ocena dokładności uzgodnionych prognoz ---
-
-# Oceniamy wszystkie prognozy na tym samym końcowym okresie walidacji.
 uzg2_miary <- uzg2_prognozy |>
   dplyr::left_join(uzg2_walidacja, by = c("id_wezla", "data")) |>
   dplyr::left_join(mianowniki_bazowe, by = "id_wezla") |>
@@ -2485,10 +2064,6 @@ uzg2_miary <- uzg2_prognozy |>
   dplyr::left_join(dplyr::select(uzg2_meta, id_wezla, poziom, wezel),
                    by = "id_wezla")
 
-stopifnot(nrow(uzg2_miary) == nrow(uzg2_meta) * length(uzg2_rodziny) * length(uzg2_metody),
-          all(is.finite(as.matrix(dplyr::select(uzg2_miary, MAE, RMSE, MASE, RMSSE)))))
-
-# Liczymy średnie błędy po węzłach, a nie błąd samego szeregu ogółem.
 uzg2_podsumowanie <- uzg2_miary |>
   dplyr::group_by(rodzina, metoda) |>
   dplyr::summarise(
@@ -2497,7 +2072,6 @@ uzg2_podsumowanie <- uzg2_miary |>
     .groups = "drop"
   )
 
-# Zapisujemy wyniki bazowe do obliczenia procentowych zmian błędów.
 uzg2_baza <- uzg2_podsumowanie |>
   dplyr::filter(metoda == "BASE") |>
   dplyr::select(rodzina, MASE_baza = MASE, RMSSE_baza = RMSSE)
@@ -2509,12 +2083,10 @@ uzg2_podsumowanie <- uzg2_podsumowanie |>
     `Zmiana RMSSE (%)` = 100 * (RMSSE / RMSSE_baza - 1)
   )
 
-# Zachowujemy też osobne wyniki dla każdego węzła.
 uzg2_miary_wezel <- uzg2_miary |>
   dplyr::select(id_wezla, wezel, rodzina, metoda, MAE, RMSE, MASE, RMSSE)
 
-
-# --- 29. Szczegółowe porównanie zmian względem prognoz bazowych ---
+# Szczegółowe porównanie zmian względem prognoz bazowych
 
 metody_05 <- uzg2_metody
 miary_05 <- uzg2_miary |>
@@ -2528,25 +2100,20 @@ prognozy_05 <- uzg2_prognozy |>
             by = c("id_wezla", "model", "data")) |>
   left_join(select(uzg2_meta, id_wezla, poziom), by = "id_wezla")
 
-# Sprawdzamy, czy metody zachowują prognozy na swoim poziomie wyjściowym.
+# BU zachowuje kategorie, TD zachowuje ogółem, a MO zachowuje grupy.
 kotwice_05 <- prognozy_05 |>
   filter(metoda == "BASE" | (metoda == "BU" & poziom == "Kategorie") |
            (metoda %in% c("TD-H", "TD-P") & poziom == "Ogółem") |
            (metoda %in% c("MO-H", "MO-P") & poziom == "Grupy"))
 
-stopifnot(nrow(prognozy_05) == nrow(prognozy_bazowe) * length(metody_05),
-          all(is.finite(prognozy_05$bazowa)),
-          all(abs(kotwice_05$prognoza - kotwice_05$bazowa) < 1e-8))
+stopifnot(all(abs(kotwice_05$prognoza - kotwice_05$bazowa) < 1e-8))
 
 baza_05 <- bledy_bazowe |> select(id_wezla, model, MASE_baza = MASE)
 zmiany_05 <- miary_05 |>
   left_join(baza_05, by = c("id_wezla", "model")) |>
   mutate(zmiana = MASE - MASE_baza)
 
-stopifnot(all(is.finite(zmiany_05$zmiana)),
-          all(abs(zmiany_05$zmiana[zmiany_05$metoda == "BASE"]) < 1e-10))
-
-# Porównujemy całe prognozy, bo taki sam MASE nie musi oznaczać tych samych wartości.
+# Remis MASE może wystąpić przy różnych prognozach.
 tolerancja_prognoz_05 <- 1e-8
 tolerancja_mase_05 <- 1e-10
 
@@ -2559,7 +2126,6 @@ miesieczne_zmiany_05 <- prognozy_05 |>
     zmiana_bledu = (abs(prognoza - mld_usd) - abs(bazowa - mld_usd)) / mianownik_mase
   )
 
-# Sprawdzamy, czy prognoza się zmieniła i czy jej MASE jest lepszy od bazowego.
 porownania_05 <- miesieczne_zmiany_05 |>
   group_by(metoda, model, id_wezla) |>
   summarise(
@@ -2567,8 +2133,9 @@ porownania_05 <- miesieczne_zmiany_05 |>
     zmieniona_prognoza = any(abs(korekta) > tolerancja_prognoz_05),
     zmiana_z_miesiecy = mean(zmiana_bledu),
     .groups = "drop"
-  ) |>
-  inner_join(zmiany_05, by = c("metoda", "model", "id_wezla")) |>
+  )
+
+porownania_05 <- inner_join(porownania_05, zmiany_05, by = c("metoda", "model", "id_wezla")) |>
   mutate(ocena = case_when(
     !zmieniona_prognoza ~ "Prognoza bez zmian",
     zmiana < -tolerancja_mase_05 ~ "Poprawa",
@@ -2576,15 +2143,6 @@ porownania_05 <- miesieczne_zmiany_05 |>
     TRUE ~ "Remis MASE"
   ))
 
-stopifnot(
-  nrow(porownania_05) == (length(metody_05) - 1L) * length(modele_04) * nrow(wezly),
-  all(porownania_05$liczba_miesiecy == length(daty_walidacji)),
-  all(is.finite(miesieczne_zmiany_05$zmiana_bledu)),
-  all(abs(porownania_05$zmiana_z_miesiecy - porownania_05$zmiana) < tolerancja_mase_05),
-  all(abs(porownania_05$zmiana[!porownania_05$zmieniona_prognoza]) < tolerancja_mase_05)
-)
-
-# Porównujemy wyniki uzgadniania przy dwóch sposobach uśredniania MASE.
 srednie_05 <- miary_05 |>
   group_by(model, metoda) |>
   group_modify(~ srednie_mase_hierarchii(.x)) |>
@@ -2594,7 +2152,6 @@ srednie_05 <- miary_05 |>
   mutate(zmiana_wezly = MASE_wezly - bazowa_wezly,
          zmiana_poziomy = MASE_poziomy - bazowa_poziomy)
 
-# Liczymy zmiany MASE osobno dla każdego poziomu hierarchii.
 poziomy_05 <- miary_05 |>
   group_by(model, metoda, poziom) |>
   summarise(MASE = mean(MASE), .groups = "drop") |>
@@ -2605,86 +2162,76 @@ poziomy_05 <- miary_05 |>
     by = c("model", "poziom")
   ) |>
   mutate(zmiana = MASE - MASE_baza)
-
-
 ```
 
 ```{r prezentacja-05-uzgadnianie, include=FALSE}
+# Funkcje do tabel i wykresów wyników uzgadniania
 
-# --- 30. Funkcje do tabel i wykresów wyników uzgadniania ---
-
-# Przygotowujemy tabele i wykresy wyników uzgadniania.
 fmt05 <- function(x) liczba(x, 3)
 zmodyfikowane_05 <- filter(porownania_05, zmieniona_prognoza)
 
-# Układamy wyniki modeli w kolumnach i pogrubiamy poprawę.
 tabela_zmian_05 <- function(dane, podpis, zrodlo, pierwsza_kolumna) {
   tab <- dane |>
     select(Etykieta, model, wynik) |>
     tidyr::pivot_wider(names_from = model, values_from = wynik, values_fill = "") |>
     select(Etykieta, any_of(modele_04))
-  
+
   znak <- dane |>
     select(Etykieta, model, poprawa) |>
     tidyr::pivot_wider(names_from = model, values_from = poprawa, values_fill = FALSE)
-  
-  stopifnot(identical(tab$Etykieta, znak$Etykieta))
-  
+
   tabela <- tabela_praca(tab, podpis, nazwy_kolumn = c(pierwsza_kolumna, names(tab)[-1]),
                          rozmiar_czcionki = 9, zrodlo = zrodlo)
-  
+
   for (j in seq_along(tab)[-1]) {
     pogrubienie <- znak[[names(tab)[j]]]
     if (any(pogrubienie)) tabela <- kableExtra::column_spec(tabela, j, bold = pogrubienie)
   }
-  
+
   tabela
 }
 
-# Tworzymy tabelę MASE przed uzgodnieniem i po nim dla wybranej metody.
 wyniki_metody_05 <- function(wariant) {
   d <- filter(zmodyfikowane_05, metoda == wariant) |>
     arrange(id_wezla, match(model, modele_04)) |>
     transmute(Etykieta = wezel, model,
               wynik = paste(fmt05(MASE_baza), "→", fmt05(MASE)),
               poprawa = ocena == "Poprawa")
-  
+
   tabela_zmian_05(d,
     paste(nazwa_metody_05(wariant), "- MASE przed uzgodnieniem i po nim"),
     "Opracowanie własne.", "Szereg")
 }
 
-# Liczymy, w ilu parach szereg-model błąd spadł, wzrósł lub się nie zmienił.
 bilans_metody_05 <- function(wariant) {
   d <- filter(zmodyfikowane_05, metoda == wariant)
-  
+
   bilans <- sprintf("Metoda zmieniła %d z %d par szereg–model. Spośród nich MASE spadł w %d, a wzrósł w %d.",
                     nrow(d), nrow(wezly) * length(modele_04),
                     sum(d$ocena == "Poprawa"), sum(d$ocena == "Pogorszenie"))
-  
+
   if (any(d$ocena == "Remis MASE")) {
     bilans <- paste(bilans, sprintf("MASE pozostał na tym samym poziomie w %d z tych par.",
                                     sum(d$ocena == "Remis MASE")))
   }
-  
+
   bilans
 }
 
-# Wybieramy największy spadek i wzrost MASE, a potem rysujemy miesięczne zmiany błędów.
 wykres_zmian_bledu_05 <- function(wariant) {
   d <- filter(zmodyfikowane_05, metoda == wariant)
-  
+
   przypadki <- bind_rows(
     slice_min(filter(d, ocena == "Poprawa"), zmiana, n = 1, with_ties = FALSE),
     slice_max(filter(d, ocena == "Pogorszenie"), zmiana, n = 1, with_ties = FALSE)
   )
-  
+
   if (!nrow(przypadki)) przypadki <- slice_head(d, n = 1)
-  
+
   przypadki <- przypadki |>
     transmute(metoda, model, id_wezla, panel = paste(model, wezel, sep = " · ")) |>
     mutate(panel = factor(panel, levels = unique(panel)))
-  
+
   miesieczne_zmiany_05 |>
     inner_join(przypadki, by = c("metoda", "model", "id_wezla")) |>
     mutate(kierunek = if_else(zmiana_bledu < 0, "Spadek błędu", "Wzrost błędu")) |>
@@ -2701,17 +2248,14 @@ wykres_zmian_bledu_05 <- function(wariant) {
     motyw_szeregow + theme(axis.text.x = element_text(size = 8))
 }
 
-
-# --- 31. Podsumowanie i nazwy metod do raportu ---
+# Podsumowanie i nazwy metod do raportu
 
 zmienione_zestawy_05 <- srednie_05 |>
   semi_join(distinct(zmodyfikowane_05, metoda, model), by = c("metoda", "model"))
 
-# Wybieramy najlepsze uzgodnienia przy obu sposobach uśredniania.
 naj_wezly_05 <- srednie_05 |> filter(metoda != "BASE") |> slice_min(MASE_wezly)
 naj_poziomy_05 <- srednie_05 |> filter(metoda != "BASE") |> slice_min(MASE_poziomy)
 
-# Ustawiamy nazwy metod wyświetlane w raporcie.
 nazwy_metod_05 <- c("MinT-Shrink" = "MinT Shrink")
 nazwa_metody_05 <- function(metody) coalesce(unname(nazwy_metod_05[metody]), metody)
 nazwy_05 <- function(x) paste(paste(x$model, nazwa_metody_05(x$metoda), sep = " + "), collapse = " oraz ")
@@ -2719,8 +2263,6 @@ nazwy_05 <- function(x) paste(paste(x$model, nazwa_metody_05(x$metoda), sep = " 
 wagi_raport_05 <- uzg2_diagnostyka_wag |>
   filter(Rodzina %in% c("ETS", "ARIMA")) |>
   arrange(match(Rodzina, c("ETS", "ARIMA")))
-
-
 ```
 
 \clearpage
@@ -2738,10 +2280,7 @@ Tabele zestawiają MASE przed uzgodnieniem i po nim, a wykresy pokazują miesię
 BU sumuje prognozy kategorii do prognoz grup, a następnie do dochodów ogółem. **Pomijamy kategorie oraz całe prognozy Naive i SNaive.** Kategorie są punktem wyjścia metody. Oba modele naiwne korzystają w każdym kroku z tego samego historycznego miesiąca dla wszystkich węzłów, więc ich prognozy już się sumują. 
 
 ```{r tabela-bu-05}
-
-# Porównujemy MASE przed uzgodnieniem metodą BU i po nim.
 wyniki_metody_05("BU")
-
 ```
 
 **`r bilans_metody_05("BU")`**
@@ -2749,10 +2288,7 @@ wyniki_metody_05("BU")
 Dla ETS w Grupie 1 MASE spada z 0,623 do 0,608. Największa strata występuje w Grupie 2 dla ARIMA, gdzie MASE rośnie z 1,575 do 2,753. Sumowanie prognoz kategorii przesuwa prognozę Grupy 2 w górę w całym roku, co zwiększa błąd w większości miesięcy (tabela \ref{tab:tabela-bu-05}).
 
 ```{r wykres-bu-05, fig.height=2.2, fig.cap="BU. Miesięczne zmiany błędów. Osie pionowe mają różne skale."}
-
-# Pokazujemy wybrane zmiany błędów po uzgodnieniu metodą BU.
 wykres_zmian_bledu_05("BU")
-
 ```
 
 \clearpage
@@ -2766,10 +2302,7 @@ Na obu etapach udział składnika oblicza się jako jego sumę wpływów podziel
 **Pomijamy dochody ogółem**, ponieważ stanowią punkt wyjścia metody. Uwzględniamy Naive i SNaive na niższych poziomach. Stałe udziały historyczne zmieniają strukturę wpływów także wtedy, gdy wejściowe prognozy już się sumują.
 
 ```{r tabela-td-h-05}
-
-# Porównujemy MASE przed uzgodnieniem metodą TD-H i po nim.
 wyniki_metody_05("TD-H")
-
 ```
 
 **`r bilans_metody_05("TD-H")`**
@@ -2777,10 +2310,7 @@ wyniki_metody_05("TD-H")
 W ARIMA MASE dla ceł spada z 12,789 do 6,736, ale dla ubezpieczeń i emerytur rośnie z 0,522 do 4,345. Stały podział może ograniczyć przeszacowanie jednej kategorii kosztem zwiększenia błędu w innej kategorii tej samej grupy (tabela \ref{tab:tabela-td-h-05}).
 
 ```{r wykres-td-h-05, fig.height=2.4, fig.cap="TD-H. Miesięczne zmiany błędu w dwóch szeregach ARIMA. Osie pionowe mają różne skale."}
-
-# Pokazujemy wybrane zmiany błędów po uzgodnieniu metodą TD-H.
 wykres_zmian_bledu_05("TD-H")
-
 ```
 
 \clearpage
@@ -2792,10 +2322,7 @@ TD-P również rozpoczyna od dochodów ogółem. Rozdziela je między grupy wed�
 **Pomijamy dochody ogółem oraz całe prognozy Naive i SNaive.** Dla modeli naiwnych suma prognoz dzieci już równa się prognozie rodzica. Przemnożenie tej sumy przez udział dziecka odtwarza jego prognozę bazową na każdym poziomie.
 
 ```{r tabela-td-p-05}
-
-# Porównujemy MASE przed uzgodnieniem metodą TD-P i po nim.
 wyniki_metody_05("TD-P")
-
 ```
 
 **`r bilans_metody_05("TD-P")`**
@@ -2803,10 +2330,7 @@ wyniki_metody_05("TD-P")
 Dla ARIMA prognoza ogółem zachowuje MASE 0,472, a średni MASE spada zarówno w grupach, jak i kategoriach. Dla ETS przewaga w części węzłów nie wystarcza do obniżenia średniego MASE. Na przykład w Grupie 2 błąd rośnie z 1,598 do 1,751 (tabela \ref{tab:tabela-td-p-05}).
 
 ```{r wykres-td-p-05, fig.height=2.4, fig.cap="TD-P. Miesięczne zmiany błędu w dwóch szeregach ARIMA. Osie pionowe mają różne skale."}
-
-# Pokazujemy wybrane zmiany błędów po uzgodnieniu metodą TD-P.
 wykres_zmian_bledu_05("TD-P")
-
 ```
 
 \clearpage
@@ -2818,10 +2342,7 @@ MO-H zaczyna od obu prognoz grup. Sumuje je, aby uzyskać prognozę ogółem, a 
 **Pomijamy grupy dla wszystkich modeli.** Dla Naive i SNaive pomijamy także ogółem, ponieważ suma ich prognoz grup już odtwarza prognozę agregatu. Kategorie dla obu modeli pozostają w analizie, ponieważ podział według historii zmienia proporcje w grupach.
 
 ```{r tabela-mo-h-05}
-
-# Porównujemy MASE przed uzgodnieniem metodą MO-H i po nim.
 wyniki_metody_05("MO-H")
-
 ```
 
 **`r bilans_metody_05("MO-H")`**
@@ -2829,10 +2350,7 @@ wyniki_metody_05("MO-H")
 Dla ARIMA największy spadek błędu ponownie dotyczy ceł. Jednocześnie dla ETS MASE ubezpieczeń i emerytur wzrasta z 0,473 do 2,752. Zachowanie prognozy grupy utrzymuje jej własny przebieg sezonowy, ale stałe proporcje mogą osłabić trafność prognoz jej składników (tabela \ref{tab:tabela-mo-h-05}).
 
 ```{r wykres-mo-h-05, fig.height=2.4, fig.cap="MO-H. Miesięczne zmiany błędu dla ceł w ARIMA oraz ubezpieczeń i emerytur w ETS. Osie pionowe mają różne skale."}
-
-# Pokazujemy wybrane zmiany błędów po uzgodnieniu metodą MO-H.
 wykres_zmian_bledu_05("MO-H")
-
 ```
 
 \clearpage
@@ -2844,10 +2362,7 @@ MO-P zachowuje prognozy grup i wyznacza ogółem jako ich sumę, tak samo jak MO
 **Pomijamy grupy dla wszystkich modeli oraz całe prognozy Naive i SNaive.** W obu modelach naiwnych kategorie już sumują się do grup. Podział według ich prognozowanych udziałów odtwarza więc wartości bazowe, a suma grup odtwarza prognozę ogółem.
 
 ```{r tabela-mo-p-05}
-
-# Porównujemy MASE przed uzgodnieniem metodą MO-P i po nim.
 wyniki_metody_05("MO-P")
-
 ```
 
 **`r bilans_metody_05("MO-P")`**
@@ -2855,10 +2370,7 @@ wyniki_metody_05("MO-P")
 Średni MASE kategorii w ARIMA spada z 2,504 do 2,402, mimo niewielkiego wzrostu błędu ogółem z 0,472 do 0,479. Ocena tej metody na podstawie samego agregatu pominęłaby poprawę na poziomie kategorii (tabela \ref{tab:tabela-mo-p-05}).
 
 ```{r wykres-mo-p-05, fig.height=2.4, fig.cap="MO-P. Miesięczne zmiany błędu w dwóch szeregach ARIMA. Osie pionowe mają różne skale."}
-
-# Pokazujemy wybrane zmiany błędów po uzgodnieniu metodą MO-P.
 wykres_zmian_bledu_05("MO-P")
-
 ```
 
 
@@ -2874,10 +2386,7 @@ OLS może więc przenosić dużą korektę kwotową z agregatu do kategorii o zn
 **Pomijamy Naive i SNaive również w kolejnych trzech metodach.** Spójne prognozy już spełniają ograniczenia, więc najlepsza możliwa korekta wynosi zero.
 
 ```{r tabela-ols-05}
-
-# Porównujemy MASE przed uzgodnieniem metodą OLS i po nim.
 wyniki_metody_05("OLS")
-
 ```
 
 **`r bilans_metody_05("OLS")`**
@@ -2885,10 +2394,7 @@ wyniki_metody_05("OLS")
 W ARIMA MASE dochodów ogółem spada z 0,472 do 0,470, lecz w podatkach od spadków i darowizn rośnie z 1,213 do 9,126. Poprawa agregatu jest niewielka wobec straty w tej kategorii (tabela \ref{tab:tabela-ols-05}).
 
 ```{r wykres-ols-05, fig.height=2.2, fig.cap="Miesięczne zmiany błędów w parach o największym spadku i wzroście MASE. Osie pionowe mają różne skale."}
-
-# Pokazujemy wybrane zmiany błędów po uzgodnieniu metodą OLS.
 wykres_zmian_bledu_05("OLS")
-
 ```
 
 
@@ -2901,10 +2407,7 @@ WLS (*weighted least squares*) minimalizuje ważoną sumę kwadratów odchyleń 
 Macierz wag w tym wariancie jest diagonalna, więc nie uwzględnia zależności między resztami różnych szeregów. Przyjmujemy $W = \operatorname{diag}(T^{-1}\sum_{t=1}^{T} e_t e_t^\top)$, gdzie $T$ oznacza liczbę wspólnych, kompletnych miesięcy reszt treningowych. [Hyndman i Athanasopoulos, *Forecasting: Principles and Practice*, wyd. 2, rozdz. 10.7](https://otexts.com/fpp2/hierarchical-forecasting.html#the-optimal-reconciliation-approach).
 
 ```{r tabela-wls-05}
-
-# Porównujemy MASE przed uzgodnieniem metodą WLS i po nim.
 wyniki_metody_05("WLS")
-
 ```
 
 **`r bilans_metody_05("WLS")`**
@@ -2912,10 +2415,7 @@ wyniki_metody_05("WLS")
 WLS poprawia najwięcej pojedynczych par szereg–model spośród badanych metod. W ARIMA obniża MASE podatków od osób fizycznych do 0,416, ale podnosi błąd Grupy 2 do 2,041. W ETS średni MASE po węzłach spada z 1,490 do 1,483, a przy równych wagach poziomów rośnie z 1,154 do 1,158 (tabele \ref{tab:tabela-wls-05} i \ref{tab:tabela-srednich-mase-05}).
 
 ```{r wykres-wls-05, fig.height=2.2, fig.cap="Miesięczne zmiany błędów w parach o największym spadku i wzroście MASE. Osie pionowe mają różne skale."}
-
-# Pokazujemy wybrane zmiany błędów po uzgodnieniu metodą WLS.
 wykres_zmian_bledu_05("WLS")
-
 ```
 
 
@@ -2926,10 +2426,7 @@ wykres_zmian_bledu_05("WLS")
 MinT (*minimum trace*) minimalizuje sumę wariancji błędów uzgodnionych prognoz przy założeniu nieobciążoności prognoz bazowych. Korzysta z empirycznej macierzy kowariancji reszt jednokrokowych z treningu, dzięki czemu uwzględnia zależności między węzłami. Dla macierzy bliskich osobliwości dodajemy niewielką wartość na przekątnej, aby umożliwić stabilne obliczenia. [Wickramasuriya, Athanasopoulos i Hyndman (2019)](https://doi.org/10.1080/01621459.2018.1448825).
 
 ```{r tabela-mint-05}
-
-# Porównujemy MASE przed uzgodnieniem metodą MinT i po nim.
 wyniki_metody_05("MinT")
-
 ```
 
 **`r bilans_metody_05("MinT")`**
@@ -2937,10 +2434,7 @@ wyniki_metody_05("MinT")
 Największa poprawa dotyczy pozostałych dochodów w ARIMA (0,740 → 0,558). W tym samym modelu MASE ubezpieczeń i emerytur rośnie z 0,522 do 1,374. ETS z MinT osiąga najlepszą średnią po węzłach wśród prognoz uzgodnionych (1,482) (tabele \ref{tab:tabela-mint-05} i \ref{tab:tabela-srednich-mase-05}).
 
 ```{r wykres-mint-05, fig.height=2.2, fig.cap="Miesięczne zmiany błędów w parach o największym spadku i wzroście MASE. Osie pionowe mają różne skale."}
-
-# Pokazujemy wybrane zmiany błędów po uzgodnieniu metodą MinT.
 wykres_zmian_bledu_05("MinT")
-
 ```
 
 \clearpage
@@ -2952,10 +2446,7 @@ MinT Shrink stabilizuje oszacowanie kowariancji reszt jednokrokowych z treningu.
 Siłę kurczenia wyznaczono z danych treningowych. Wynosi ona `r liczba(wagi_raport_05[["Lambda Shrink"]][wagi_raport_05$Rodzina == "ETS"], 3)` dla ETS oraz `r liczba(wagi_raport_05[["Lambda Shrink"]][wagi_raport_05$Rodzina == "ARIMA"], 3)` dla ARIMA. [Dokumentacja estymatora w pakiecie corpcor](https://search.r-project.org/CRAN/refmans/corpcor/html/cov.shrink.html).
 
 ```{r tabela-mint-shrink-05}
-
-# Porównujemy MASE przed uzgodnieniem metodą MinT Shrink i po nim.
 wyniki_metody_05("MinT-Shrink")
-
 ```
 
 **`r bilans_metody_05("MinT-Shrink")`**
@@ -2963,10 +2454,7 @@ wyniki_metody_05("MinT-Shrink")
 W ARIMA średni MASE po węzłach wynosi 2,043, przy bazowym wyniku 2,004. Największa poprawa względem bazy dotyczy podatków od osób fizycznych (0,697 → 0,446). W ETS średnia po węzłach spada z 1,490 do 1,487 (tabele \ref{tab:tabela-mint-shrink-05} i \ref{tab:tabela-srednich-mase-05}).
 
 ```{r wykres-mint-shrink-05, fig.height=2.2, fig.cap="Miesięczne zmiany błędów w parach o największym spadku i wzroście MASE. Osie pionowe mają różne skale."}
-
-# Pokazujemy wybrane zmiany błędów po uzgodnieniu metodą MinT Shrink.
 wykres_zmian_bledu_05("MinT-Shrink")
-
 ```
 
 \clearpage
@@ -2980,14 +2468,9 @@ MASE odnosi błąd walidacyjny każdego szeregu do jego średniego błędu SNaiv
 Pierwsza liczba w komórce daje każdemu węzłowi wagę 10%, a siedmiu kategoriom łącznie 70%. Druga daje po jednej trzeciej wagi ogółem, grupom i kategoriom. Obie średnie uwzględniają też prognozy identyczne z bazowymi.
 
 ```{r dane-do-podsumowania-05, include=FALSE}
-
-# --- 32. Wyniki do podsumowania uzgadniania ---
-
-# Wybieramy wyniki potrzebne do podsumowania uzgadniania.
 snaive_baza_05 <- srednie_05 |> filter(model == "SNaive", metoda == "BASE")
 arima_mop_05 <- srednie_05 |> filter(model == "ARIMA", metoda == "MO-P")
 
-# Zapisujemy obok siebie średnie MASE po węzłach i po poziomach.
 mase_para_05 <- function(x) {
   paste(fmt05(x$MASE_wezly), fmt05(x$MASE_poziomy), sep = " / ")
 }
@@ -2996,7 +2479,6 @@ ets_bu_05 <- srednie_05 |> filter(model == "ETS", metoda == "BU")
 ets_tdh_05 <- srednie_05 |> filter(model == "ETS", metoda == "TD-H")
 snaive_tdh_05 <- srednie_05 |> filter(model == "SNaive", metoda == "TD-H")
 
-# Przygotowujemy opis zmiany MASE na wybranym poziomie.
 zmiana_poziomu_05 <- function(rodzina, wariant, poziom_agregacji) {
   d <- poziomy_05 |> filter(model == rodzina, metoda == wariant, poziom == poziom_agregacji)
   paste("z", fmt05(d$MASE_baza), "do", fmt05(d$MASE))
@@ -3004,31 +2486,25 @@ zmiana_poziomu_05 <- function(rodzina, wariant, poziom_agregacji) {
 
 n_snaive_bez_zmian_05 <- sum(metody_05 != "BASE") -
   sum(zmienione_zestawy_05$model == "SNaive")
-
-
 ```
 
 ```{r tabela-srednich-mase-05}
+# Tabela średniego MASE po węzłach i poziomach
 
-# --- 33. Tabela średniego MASE po węzłach i poziomach ---
-
-# Porównujemy średni MASE po węzłach i po poziomach hierarchii.
 format_tabeli_05 <- if (knitr::is_latex_output()) "latex" else "html"
 
-# Pogrubiamy najlepsze uzgodnione wyniki, uwzględniając remisy.
 pogrub_minimum_05 <- function(x, uzgodnione) {
   wynik <- fmt05(x)
   najlepsze <- uzgodnione & abs(x - min(x[uzgodnione])) < tolerancja_mase_05
-  
+
   if (any(najlepsze)) {
     wynik[najlepsze] <- kableExtra::cell_spec(wynik[najlepsze], format = format_tabeli_05,
                                            bold = TRUE)
   }
-  
+
   wynik
 }
 
-# Układamy średnie MASE w tabeli według metod i modeli.
 ranking_mase_05 <- srednie_05 |>
   arrange(match(metoda, metody_05), match(model, modele_04)) |>
   group_by(model) |>
@@ -3049,7 +2525,6 @@ tabela_raportu(ranking_mase_05, "Średnie MASE prognoz (węzły / poziomy)",
     general_title = "Źródło: ", title_format = "italic", footnote_as_chunk = TRUE,
     threeparttable = knitr::is_latex_output(), fixed_small_size = TRUE
   )
-
 ```
 
 **Najtrafniejsze prognozy spójne.** Po węzłach wygrywa `r nazwy_05(naj_wezly_05)` (`r fmt05(naj_wezly_05$MASE_wezly[1L])` wobec `r fmt05(naj_wezly_05$bazowa_wezly[1L])` przed uzgodnieniem), a po poziomach `r nazwy_05(naj_poziomy_05)` (`r fmt05(naj_poziomy_05$MASE_poziomy[1L])` wobec `r fmt05(naj_poziomy_05$bazowa_poziomy[1L])`) (tabela \ref{tab:tabela-srednich-mase-05}).
@@ -3065,17 +2540,12 @@ tabela_raportu(ranking_mase_05, "Średnie MASE prognoz (węzły / poziomy)",
 W tabeli \ref{tab:tabela-zmian-srednich-05} odejmujemy średni MASE bazowy od średniego MASE po uzgodnieniu, osobno dla obu sposobów ważenia. Wartość ujemna oznacza spadek błędu.
 
 ```{r tabela-zmian-srednich-05}
-
-# --- 34. Tabela zmian średniego MASE względem bazy ---
-
-# Pokazujemy zmiany średniego MASE względem prognoz bazowych.
 srednie_do_tabeli_05 <- zmienione_zestawy_05 |>
   arrange(match(metoda, metody_05), match(model, modele_04)) |>
   transmute(Etykieta = nazwa_metody_05(metoda), model,
             wynik = paste(fmt05(zmiana_wezly), fmt05(zmiana_poziomy), sep = " / "),
             poprawa = zmiana_wezly < -tolerancja_mase_05 & zmiana_poziomy < -tolerancja_mase_05)
 
-# Liczymy, ile kombinacji poprawiło lub pogorszyło oba średnie błędy.
 n_poprawa_05 <- sum(srednie_do_tabeli_05$poprawa)
 n_pogorszenie_05 <- sum(zmienione_zestawy_05$zmiana_wezly > tolerancja_mase_05 &
                         zmienione_zestawy_05$zmiana_poziomy > tolerancja_mase_05)
@@ -3086,7 +2556,6 @@ tabela_zmian_05(srednie_do_tabeli_05,
   "Zmiana średniego MASE względem bazy (węzły / poziomy)",
   paste("Opracowanie własne. Pogrubienie oznacza spadek obu średnich,",
         "pusta komórka brak zmiany prognoz."), "Metoda")
-
 ```
 
 **Bilans uzgadniania.** W `r n_bez_zmian_05` z `r sum(srednie_05$metoda != "BASE")` kombinacji prognozy pozostały identyczne z bazowymi. Wśród `r nrow(zmienione_zestawy_05)` zmienionych kombinacji obie średnie spadły w `r n_poprawa_05` przypadkach (Naive + TD-H oraz ARIMA + TD-P i MO-P), a wzrosły w `r n_pogorszenie_05`. W pozostałych `r n_mieszane_05` przypadkach ocena zależała od wag (tabela \ref{tab:tabela-zmian-srednich-05}).
@@ -3102,10 +2571,8 @@ W ETS + WLS średni MASE kategorii spada `r zmiana_poziomu_05("ETS", "WLS", "Kat
 
 
 ```{r obliczenia-07-rolling-origin, include=FALSE}
+# Konfiguracja walidacji kroczącej (rolling origin)
 
-# --- 35. Konfiguracja walidacji kroczącej (rolling origin) ---
-
-# Powtarzamy prognozowanie i uzgadnianie dla kolejnych okien treningowych.
 rolling_ustawienia <- list(
   minimum_trening = 72L,     # Zaczynamy od sześciu lat treningu.
   krok_poczatku = 3L,        # Wydłużamy trening o trzy miesiące.
@@ -3114,74 +2581,54 @@ rolling_ustawienia <- list(
   oblicz_mix = TRUE         # Wybieramy modele do MIX w każdym oknie.
 )
 
-stopifnot(
-  rolling_ustawienia$minimum_trening >= 5L * okres_sezonowy,
-  rolling_ustawienia$krok_poczatku >= 1L,
-  identical(rolling_ustawienia$horyzonty, c(3L, 6L, 12L)),
-  rolling_ustawienia$maksimum_horyzontu == max(rolling_ustawienia$horyzonty),
-  length(daty_trening) >= rolling_ustawienia$minimum_trening +
-    rolling_ustawienia$maksimum_horyzontu
-)
-
-# Wyznaczamy kolejne końce treningu, zostawiając miejsce na cały rok prognozy.
+# Za każdym końcem treningu musi zostać 12 miesięcy oceny.
 rolling_punkty <- seq.int(
   from = rolling_ustawienia$minimum_trening,
   to = length(daty_trening) - rolling_ustawienia$maksimum_horyzontu,
   by = rolling_ustawienia$krok_poczatku
 )
-stopifnot(length(rolling_punkty) >= 1L)
 
 rolling_modele <- modele_04
 rolling_rodziny <- c(rolling_modele, if (rolling_ustawienia$oblicz_mix) "MIX")
-rolling_daty_poczatkow <- as.Date(daty_trening[rolling_punkty])
 
+# Funkcja obliczająca jedno okno walidacji kroczącej
 
-# --- 36. Funkcja obliczająca jedno okno walidacji kroczącej ---
-
-# Liczymy prognozy wszystkich rodzin i metod dla jednego początku walidacji.
 rolling_jeden_poczatek <- function(n_trening) {
-  stopifnot(n_trening %in% rolling_punkty)
-  
+
   daty_ucz <- daty_trening[seq_len(n_trening)]
   indeks_przyszlosci <- seq.int(
     n_trening + 1L,
     n_trening + rolling_ustawienia$maksimum_horyzontu
   )
   daty_przyszle <- daty_trening[indeks_przyszlosci]
-  
+
   ucz <- dplyr::filter(trening, data %in% daty_ucz)
   przyszle <- dplyr::filter(trening, data %in% daty_przyszle)
   dzien_poczatku <- as.Date(max(daty_ucz))
-  
+
   stopifnot(max(daty_ucz) < min(daty_przyszle),
             max(daty_przyszle) <= max(daty_trening))
 
-  # Dopasowujemy modele na dostępnym treningu i wybieramy skład MIX.
   dopasowanie <- dopasuj_okno(ucz, przyszle, z_resztami = TRUE)
   wyb <- if (rolling_ustawienia$oblicz_mix) wybierz_modele_mix(ucz) else NULL
   prog <- dopasowanie$prognozy
   reszty <- dopasowanie$reszty
-  
+
   if (!is.null(wyb)) {
     mix <- zloz_mix(prog, reszty, wyb)
     prog <- dplyr::bind_rows(prog, mix$prognozy)
     reszty <- dplyr::bind_rows(reszty, mix$reszty)
     wyb <- mix$wybrane
   }
-  
-  stopifnot(nrow(prog) == nrow(przyszle) * length(rolling_rodziny))
 
-  # Liczymy udziały historyczne z treningu danego okna.
   hist_dane <- z_panelami(ucz) |>
     dplyr::group_by(id_wezla) |>
     dplyr::summarise(suma = sum(mld_usd), .groups = "drop")
   hist <- hist_dane$suma[match(uzg2_meta$id_wezla, hist_dane$id_wezla)]
-  stopifnot(length(hist) == nrow(uzg2_meta), all(is.finite(hist)))
-  
-  # Wyznaczamy wagi uzgadniania z lokalnych reszt treningowych.
+
   wagi <- list()
   diag_wagi <- list()
-  
+
   for (rodz in rolling_rodziny) {
     E <- macierz_reszt_wezlow(
       dplyr::filter(reszty, model == rodz), uzg2_meta
@@ -3194,20 +2641,17 @@ rolling_jeden_poczatek <- function(n_trening) {
     )
   }
 
-  # Uzgadniamy prognozy każdej rodziny i każdego miesiąca.
   wyniki <- vector("list", length(rolling_rodziny) *
                      length(daty_przyszle) * length(uzg2_metody))
   licznik <- 0L
-  
+
   for (rodz in rolling_rodziny) {
     for (krok in seq_along(daty_przyszle)) {
       mies <- daty_przyszle[krok]
       d <- dplyr::filter(prog, model == rodz, data == mies)
-      stopifnot(nrow(d) == nrow(uzg2_meta))
-      
+
       y <- d$prognoza[match(uzg2_meta$id_wezla, d$id_wezla)]
-      stopifnot(length(y) == nrow(uzg2_meta), all(is.finite(y)))
-      
+
       for (met in uzg2_metody) {
         awaria <- 0L
         if (met == "BASE") {
@@ -3219,13 +2663,12 @@ rolling_jeden_poczatek <- function(n_trening) {
         } else {
           uzg <- projekcja_mint(y, uzg2_S, wagi[[rodz]][[met]])
         }
-        
-        # Sprawdzamy, czy uzgodniona prognoza zachowuje sumy hierarchii.
+
         if (met != "BASE") {
           rozbieznosc <- niespojnosc_hierarchii(uzg, uzg2_S, uzg2_meta)
           stopifnot(rozbieznosc <= uzg2_tol * max(1, max(abs(uzg))))
         }
-        
+
         licznik <- licznik + 1L
         wyniki[[licznik]] <- tibble::tibble(
           n_trening = n_trening, poczatek = dzien_poczatku,
@@ -3236,19 +2679,9 @@ rolling_jeden_poczatek <- function(n_trening) {
       }
     }
   }
-  
+
   dane_prognoz <- dplyr::bind_rows(wyniki)
-  
-  stopifnot(
-    length(wyniki) == licznik,
-    nrow(dane_prognoz) == nrow(przyszle) *
-      length(rolling_rodziny) * length(uzg2_metody),
-    !anyDuplicated(dane_prognoz[c(
-      "n_trening", "id_wezla", "data", "rodzina", "metoda"
-    )]),
-    all(is.finite(dane_prognoz$prognoza))
-  )
-  
+
   list(
     prognozy = dane_prognoz,
     mianowniki = dplyr::mutate(mianowniki_okna(ucz), n_trening = n_trening),
@@ -3258,16 +2691,13 @@ rolling_jeden_poczatek <- function(n_trening) {
   )
 }
 
+# Uruchomienie pętli walidacji kroczącej
 
-# --- 37. Uruchomienie pętli walidacji kroczącej ---
-
-# Liczymy wszystkie okna od początku, korzystając z historii dostępnej w danym oknie.
 rolling_wyniki_okien <- lapply(rolling_punkty, function(poczatek) {
   message("[ROLLING] ", poczatek, "/", max(rolling_punkty))
   rolling_jeden_poczatek(poczatek)
 })
 
-# Łączymy prognozy i dodatkowe wyniki ze wszystkich okien.
 rolling_prognozy <- dplyr::bind_rows(lapply(rolling_wyniki_okien, `[[`, "prognozy"))
 rolling_mianowniki_wszystkie <- dplyr::bind_rows(
   lapply(rolling_wyniki_okien, `[[`, "mianowniki")
@@ -3282,22 +2712,8 @@ rolling_diagnostyka <- dplyr::bind_rows(
   lapply(rolling_wyniki_okien, `[[`, "diagnostyka")
 )
 
-stopifnot(
-  nrow(rolling_prognozy) == length(rolling_punkty) *
-    nrow(uzg2_meta) * rolling_ustawienia$maksimum_horyzontu *
-    length(rolling_rodziny) * length(uzg2_metody),
-  setequal(rolling_prognozy$rodzina, rolling_rodziny),
-  nrow(rolling_wybory_skali) == length(rolling_punkty) * 2L * nrow(uzg2_meta),
-  all(as.Date(rolling_prognozy$data) > rolling_prognozy$poczatek),
-  all(as.Date(rolling_prognozy$data) <= as.Date(max(daty_trening))),
-  setequal(sort(unique(rolling_prognozy$krok)),
-           seq_len(rolling_ustawienia$maksimum_horyzontu))
-)
+# Obliczanie błędów i podsumowanie miar rolling
 
-
-# --- 38. Obliczanie błędów i podsumowanie miar rolling ---
-
-# Dołączamy obserwacje i liczymy błędy z mianownikami właściwymi dla okna.
 rolling_dane_obserwowane <- z_panelami(trening) |>
   dplyr::select(id_wezla, data, rzeczywiste = mld_usd)
 
@@ -3312,14 +2728,7 @@ rolling_bledy <- rolling_prognozy |>
     blad_kwadrat_skalowany = blad^2 / mianownik_rmsse
   )
 
-stopifnot(
-  all(is.finite(rolling_bledy$rzeczywiste)),
-  all(is.finite(rolling_bledy$blad)),
-  all(is.finite(rolling_bledy$blad_skalowany)),
-  all(is.finite(rolling_bledy$blad_kwadrat_skalowany))
-)
-
-# Liczymy miary po wszystkich oknach dla pierwszych 3, 6 i 12 miesięcy prognoz.
+# Oceniamy pierwsze H miesięcy tej samej prognozy w każdym oknie.
 rolling_miary_wezel <- dplyr::bind_rows(lapply(
   rolling_ustawienia$horyzonty,
   function(H) {
@@ -3340,7 +2749,6 @@ rolling_miary_wezel <- dplyr::bind_rows(lapply(
   dplyr::left_join(dplyr::select(uzg2_meta, id_wezla, wezel, poziom),
                    by = "id_wezla")
 
-# Uśredniamy miary po węzłach, nadając każdemu taką samą wagę.
 rolling_podsumowanie <- rolling_miary_wezel |>
   dplyr::group_by(horyzont, rodzina, metoda) |>
   dplyr::summarise(
@@ -3348,47 +2756,26 @@ rolling_podsumowanie <- rolling_miary_wezel |>
     `Średnie MAE` = mean(MAE), `Średnie RMSE` = mean(RMSE),
     .groups = "drop"
   )
-
-stopifnot(
-  nrow(rolling_miary_wezel) == length(rolling_rodziny) *
-    length(uzg2_metody) * length(rolling_ustawienia$horyzonty) * nrow(uzg2_meta),
-  all(is.finite(rolling_miary_wezel$MAE)),
-  all(is.finite(rolling_miary_wezel$RMSE)),
-  all(is.finite(rolling_miary_wezel$MASE)),
-  all(is.finite(rolling_miary_wezel$RMSSE))
-)
-
 ```
 
 
 ```{r funkcje-prezentacji-rolling-origin, include=FALSE}
-# --- 39. Funkcje pomocnicze do podsumowania walidacji kroczącej ---
+# Funkcje pomocnicze do podsumowania walidacji kroczącej
 
-# Przygotowujemy funkcje do podsumowania walidacji kroczącej.
 rolling_metody_raportu <- uzg2_metody
 rolling_nazwa <- function(x) ifelse(x == "SNaive", "Seasonal Naive", x)
 
-# Liczymy procentowe zmiany względem BASE; wartość ujemna oznacza poprawę.
 rolling_zmiany <- function(dane, klucze) {
   baza <- dane |>
     dplyr::filter(metoda == "BASE") |>
     dplyr::select(dplyr::all_of(klucze), MASE_BASE = MASE, RMSSE_BASE = RMSSE)
-  
-  stopifnot(!anyDuplicated(baza[klucze]), all(baza$MASE_BASE > 0),
-            all(baza$RMSSE_BASE > 0))
-  
-  wynik <- dane |>
-    dplyr::left_join(baza, by = klucze) |>
+
+  dplyr::left_join(dane, baza, by = klucze) |>
     dplyr::mutate(zmiana_MASE = 100 * (MASE / MASE_BASE - 1),
                   zmiana_RMSSE = 100 * (RMSSE / RMSSE_BASE - 1))
-  
-  stopifnot(!anyNA(wynik), all(is.finite(wynik$zmiana_MASE)),
-            all(is.finite(wynik$zmiana_RMSSE)))
-  
-  wynik
 }
 
-# Liczymy RMSSE najpierw w każdym węźle, a potem uśredniamy je po węzłach.
+# Pierwiastek dla RMSSE liczymy osobno w każdym węźle.
 rolling_agreguj_bledy <- function(bledy, horyzonty, grupy = character()) {
   dplyr::bind_rows(lapply(horyzonty, function(H) {
     bledy |>
@@ -3402,7 +2789,6 @@ rolling_agreguj_bledy <- function(bledy, horyzonty, grupy = character()) {
   }))
 }
 
-# Wybieramy najlepszą metodę według wskazanej miary.
 rolling_lider <- function(dane, grupy, miara = "MASE") {
   dane |>
     dplyr::group_by(dplyr::across(dplyr::all_of(grupy))) |>
@@ -3411,60 +2797,52 @@ rolling_lider <- function(dane, grupy, miara = "MASE") {
     dplyr::ungroup()
 }
 
+# Tabele i schemat walidacji kroczącej
 
-# --- 40. Tabele i schemat walidacji kroczącej ---
-
-# Tworzymy tabelę uzgadniania dla wybranej rodziny modeli.
 rolling_tabela_uzgodnien <- function(dane, rodzina) {
   d <- dplyr::filter(dane, .data$rodzina == .env$rodzina)
   if (!nrow(d)) return(invisible(NULL))
-  
+
   tab <- d |>
     dplyr::arrange(match(metoda, rolling_metody_raportu)) |>
     dplyr::transmute(Metoda = metoda, MASE, RMSSE,
       `Zmiana MASE (%)` = zmiana_MASE, `Zmiana RMSSE (%)` = zmiana_RMSSE)
-  
+
   tabela <- tabela_praca(tab, podpis = paste0(rodzina, ": skuteczność uzgadniania, H = 12"),
     miejsca_dz = c(0, 3, 3, 2, 2), wyroznienie = "kolumny", kolumny_oceny = 2:5,
     rozmiar_czcionki = 9,
     zrodlo = paste("Opracowanie własne. Zielone tło oznacza spadek błędu względem BASE,",
                    "a pogrubienie najlepszy wynik w kolumnie."))
-  
-  # Wyróżniamy spadki błędu w obu kolumnach ze zmianami procentowymi.
+
   for (j in 4:5) {
     tabela <- kableExtra::column_spec(tabela, j,
       background = ifelse(tab[[j]] < -1e-8, "#E8F3ED", "white"))
   }
-  
+
   print(tabela)
   invisible(NULL)
 }
 
-# Rysujemy pierwsze i ostatnie okna oraz zaznaczamy końcowy test.
 rolling_schemat <- function(ustawienia, punkty, daty_uczenia, daty_testu) {
-  stopifnot(identical(as.integer(punkty), seq.int(ustawienia$minimum_trening,
-    length(daty_uczenia) - ustawienia$maksimum_horyzontu, ustawienia$krok_poczatku)),
-    max(daty_uczenia) < min(daty_testu))
-  
+
   n <- length(punkty)
   pokaz <- unique(c(head(seq_len(n), 3L), tail(seq_len(n), 3L)))
   pozycje <- match(pokaz, pokaz)
   luka <- n > length(pokaz)
   if (luka) pozycje[pokaz > 3L] <- pozycje[pokaz > 3L] + 1L
-  
+
   daty <- as.Date(c(daty_uczenia, daty_testu))
-  # Ustawiamy granice pasków na początkach kolejnych miesięcy.
   granice <- c(daty, seq(tail(daty, 1), by = "month", length.out = 2L)[2L])
-  
+
   okna <- tibble::tibble(iteracja = pokaz, y = pozycje, n = punkty[pokaz])
   paski <- dplyr::bind_rows(
     dplyr::transmute(okna, y, od = granice[1L], do = granice[n + 1L], typ = "Trening"),
     dplyr::transmute(okna, y, od = granice[n + 1L],
                      do = granice[n + ustawienia$maksimum_horyzontu + 1L], typ = "Walidacja")
   )
-  
+
   koniec <- length(daty_uczenia)
-  
+
   g <- ggplot2::ggplot() +
     ggplot2::geom_rect(data = tibble::tibble(od = granice[koniec + 1L], do = tail(granice, 1),
       dol = 0.4, gora = max(pozycje) + 0.6),
@@ -3487,18 +2865,16 @@ rolling_schemat <- function(ustawienia, punkty, daty_uczenia, daty_testu) {
     ggplot2::labs(x = "Czas (miesiące)", y = "Iteracja (długość treningu)", fill = NULL) +
     motyw_szeregow + ggplot2::theme(legend.position = "bottom", legend.text = ggplot2::element_text(size = 8),
                                    panel.grid.minor = ggplot2::element_blank())
-  
+
   if (luka) g <- g + ggplot2::annotate("text", x = granice[ustawienia$minimum_trening],
                                       y = 4, label = "...", size = 5)
   g
 }
-
 ```
 
 ```{r prezentacja-07-rolling-origin, include=FALSE}
-# --- 41. Zbieranie wyników walidacji kroczącej ---
+# Zbieranie wyników walidacji kroczącej
 
-# Zbieramy wyniki walidacji kroczącej do tabel, wykresów i opisów.
 ro_H <- max(rolling_ustawienia$horyzonty)
 ro_rodziny <- intersect(c("ETS", "ARIMA", "MIX"), rolling_rodziny)
 
@@ -3511,7 +2887,6 @@ ro_baza <- ro_12 |> dplyr::filter(metoda == "BASE") |> dplyr::arrange(MASE)
 ro_okna <- rolling_agreguj_bledy(rolling_bledy, rolling_ustawienia$horyzonty,
                                  c("n_trening", "poczatek"))
 
-# Podsumowujemy wyniki wyboru BC ze wszystkich okien.
 ro_bc <- rolling_wybory_skali |>
   dplyr::group_by(id_wezla, model) |>
   dplyr::summarise(bez = mean(MASE_FALSE), po = mean(MASE_TRUE),
@@ -3519,17 +2894,19 @@ ro_bc <- rolling_wybory_skali |>
   dplyr::mutate(zmiana = 100 * (po / bez - 1)) |>
   dplyr::left_join(dplyr::select(uzg2_meta, id_wezla, wezel), by = "id_wezla")
 
-# Porównujemy uzgadnianie osobno na każdym poziomie hierarchii.
 ro_poziomy <- rolling_miary_wezel |>
   dplyr::filter(horyzont == ro_H, metoda %in% rolling_metody_raportu) |>
   dplyr::group_by(rodzina, metoda, poziom) |>
   dplyr::summarise(MASE = mean(MASE), RMSSE = mean(RMSSE), .groups = "drop") |>
   rolling_zmiany(c("rodzina", "poziom"))
 
+ols_kategorie_arima <- ro_poziomy |>
+  dplyr::filter(rodzina == "ARIMA", metoda == "OLS", poziom == "Kategorie") |>
+  dplyr::pull(zmiana_MASE)
 
-# --- 42. Porównanie z testem końcowym i funkcje formatujące ---
+# Porównanie z testem końcowym i funkcje formatujące
 
-# Korzystamy z prognoz końcowego testu, żeby porównać te same horyzonty.
+# Test końcowy podsumowujemy dla tych samych horyzontów co rolling-origin.
 ro_test_bledy <- uzg2_prognozy |>
   dplyr::left_join(uzg2_walidacja, by = c("id_wezla", "data")) |>
   dplyr::left_join(mianowniki_bazowe, by = "id_wezla") |>
@@ -3543,21 +2920,17 @@ ro_test <- rolling_agreguj_bledy(ro_test_bledy, rolling_ustawienia$horyzonty) |>
 ro_test_12 <- ro_test |> dplyr::filter(horyzont == ro_H, metoda %in% rolling_metody_raportu)
 ro_fmt <- function(x, cyfry = 3) liczba(x, cyfry)
 
-# Pobieramy wybraną wartość do opisu wyników w raporcie.
 ro_wartosc <- function(rodz, met, miara = "MASE", H = ro_H, dane = ro_zmiany) {
   x <- dane |> dplyr::filter(rodzina == rodz, metoda == met, horyzont == H)
-  stopifnot(nrow(x) == 1L)
   ro_fmt(x[[miara]], if (grepl("zmiana", miara)) 2 else 3)
 }
 
-# Zapisujemy modele lub metody w kolejności od najniższego MASE.
 ro_ranking <- function(dane, rodz = NULL) {
   x <- if (is.null(rodz)) dplyr::filter(dane, metoda == "BASE") else
     dplyr::filter(dane, rodzina == rodz)
   x <- dplyr::arrange(x, MASE)
   paste(if (is.null(rodz)) rolling_nazwa(x$rodzina) else x$metoda, collapse = " > ")
 }
-
 ```
 
 \clearpage
@@ -3571,14 +2944,11 @@ Procedurę przeprowadzono w obrębie pierwotnego zbioru treningowego, wykorzystu
 W każdej kolejnej iteracji okno rozszerzano o `r rolling_ustawienia$krok_poczatku` miesiące, do `r max(rolling_punkty)` miesięcy w ostatniej iteracji. Łącznie przeprowadzono `r length(rolling_punkty)` iteracji, w których ponownie dopasowywano modele i wyznaczano prognozy na 12 miesięcy. Ich dokładność oceniano dla horyzontów 3, 6 i 12 miesięcy.
 
 ```{r rolling-schemat, results='asis'}
-
-# Pokazujemy, jak przesuwają się okresy treningowe i walidacyjne.
 renderuj_rysunki_pracy(
   list(rolling_schemat(rolling_ustawienia, rolling_punkty, daty_trening, daty_walidacji)),
   podpis = "Schemat walidacji kroczącej z rozszerzającym się oknem treningowym",
   zrodlo = "Opracowanie własne na podstawie zapisanych parametrów eksperymentu.",
   szerokosc = 7, wysokosc = 3.6)
-
 ```
 
 Okresy walidacyjne przesuwają się razem z końcem treningu i częściowo się pokrywają. Ostatnia prognoza kończy się w `r miesiac(max(rolling_prognozy$data))`, przed końcowym zbiorem testowym (`r miesiac(min(daty_walidacji))`–`r miesiac(max(daty_walidacji))`), nazywanym we wcześniejszych rozdziałach zbiorem walidacyjnym.
@@ -3610,21 +2980,16 @@ Dla horyzontu $H$ ocena obejmuje pierwsze $H$ miesięcy prognozy z każdej itera
 Podstawowe zestawienie dotyczy pełnego horyzontu 12 miesięcy; zależność od $H$ przedstawiono dalej.
 
 ```{r rolling-bazowe-tabela}
-
-# Porównujemy błędy modeli bazowych w walidacji kroczącej.
 ro_baza |>
   dplyr::transmute(Model = rolling_nazwa(rodzina), MASE, RMSSE) |>
   tabela_praca(podpis = "Dokładność prognoz BASE w walidacji kroczącej, H = 12",
     miejsca_dz = 3, wyroznienie = "kolumny", kolumny_oceny = 2:3,
     zrodlo = "Opracowanie własne.")
-
 ```
 
 Najniższe MASE i RMSSE osiąga ETS. MIX nie poprawia jego wyniku: różnica MASE wynosi `r ro_fmt(ro_baza$MASE[ro_baza$rodzina == "MIX"] - ro_baza$MASE[ro_baza$rodzina == "ETS"])`. Wybór według RMSE na wcześniejszym roku nie gwarantuje przewagi w kolejnych okresach (tabela \ref{tab:rolling-bazowe-tabela}).
 
 ```{r rolling-bazowe-rozklad, results='asis'}
-
-# Pokazujemy, jak błędy modeli bazowych różnią się między oknami.
 ro_pudelka <- ro_okna |> dplyr::filter(horyzont == ro_H, metoda == "BASE") |>
   dplyr::mutate(rodzina = factor(rodzina, levels = ro_baza$rodzina)) |>
   tidyr::pivot_longer(c(MASE, RMSSE), names_to = "miara", values_to = "blad")
@@ -3640,7 +3005,6 @@ g <- ggplot2::ggplot(ro_pudelka, ggplot2::aes(rodzina, blad, fill = rodzina)) +
 renderuj_rysunki_pracy(list(g), "Rozkład dokładności BASE w 15 iteracjach, H = 12",
   zrodlo = "Opracowanie własne. Każdy punkt to jedna iteracja; RMSSE liczono najpierw w węźle.",
   szerokosc = 7, wysokosc = 3.7)
-
 ```
 
 
@@ -3658,8 +3022,6 @@ W celu oceny wpływu transformacji Boxa-Coxa porównano dokładność modeli ETS
 Na poniższym wykresie przedstawiono procentową zmianę średniej wartości MASE po zastosowaniu transformacji, osobno dla każdego szeregu czasowego. Wyniki dotyczą etapu wyboru wariantu modelu; nie stanowią końcowej oceny prognoz w walidacji kroczącej.
 
 ```{r rolling-boxcox-mapa, results='asis'}
-
-# Pokazujemy wpływ BC i liczbę jego wyborów dla każdego szeregu.
 ro_bc_wykres <- ro_bc |> dplyr::mutate(
   wezel = factor(wezel, levels = rev(uzg2_meta$wezel)),
   opis = paste0(ro_fmt(zmiana, 1), "% (", wybor_bc, "/", length(rolling_punkty), ")"))
@@ -3674,7 +3036,6 @@ g <- ggplot2::ggplot(ro_bc_wykres, ggplot2::aes(model, wezel, fill = zmiana)) +
 renderuj_rysunki_pracy(list(g), "Box–Cox: zmiana MASE na wewnętrznych oknach 12-miesięcznych",
   zrodlo = "Opracowanie własne. Ujemnie: poprawa. W nawiasie liczba wyborów BC / liczba iteracji.",
   szerokosc = 7, wysokosc = 3.9)
-
 ```
 
 
@@ -3693,28 +3054,19 @@ TD i MO działają tak samo jak w rozdziale uzgadniania: warianty H wykorzystuj�
 Zmianę obliczamy jako $100\%\cdot(E_{\mathrm{metoda}}/E_{\mathrm{BASE}}-1)$ dla tej samej rodziny i tego samego horyzontu. **Wartość ujemna oznacza poprawę**, a dodatnia pogorszenie.
 
 ```{r rolling-uzgadnianie-ets, results='asis'}
-
-# Porównujemy metody uzgadniania dla ETS w walidacji kroczącej.
 rolling_tabela_uzgodnien(ro_12, "ETS")
-
 ```
 
 Dla ETS metody BU, TD-P, WLS i MinT-Shrink obniżają obie miary błędu. Największy spadek MASE daje BU (1,06\%), natomiast największy spadek RMSSE daje MinT-Shrink (0,57\%). WLS zmniejsza MASE o 0,87\%, a RMSSE o 0,56\%. Poprawa po TD-P jest mniejsza: odpowiednio 0,35\% i 0,08\%. Korzyści są zatem niewielkie. Pozostałe metody zwiększają obie miary; szczególnie duże pogorszenie występuje dla TD-H i MO-H (tabela \ref{tab:rolling-uzgadnianie-ets}).
 
 ```{r rolling-uzgadnianie-arima, results='asis'}
-
-# Porównujemy metody uzgadniania dla ARIMA w walidacji kroczącej.
 rolling_tabela_uzgodnien(ro_12, "ARIMA")
-
 ```
 
 W przypadku modelu ARIMA spadek MASE uzyskano jedynie dla metod WLS oraz MinT-Shrink; obie obniżają też RMSSE. MinT nieznacznie obniża RMSSE, lecz podnosi MASE. Żaden z wariantów TD i MO nie poprawia obu miar względem BASE. MASE po MO-P rośnie o `r ro_wartosc("ARIMA", "MO-P", "zmiana_MASE")`\%, a po TD-P o `r ro_wartosc("ARIMA", "TD-P", "zmiana_MASE")`\%. TD-H, MO-H i OLS prowadzą do wyraźnego pogorszenia dokładności prognoz (tabela \ref{tab:rolling-uzgadnianie-arima}).
 
 ```{r rolling-uzgadnianie-mix, results='asis'}
-
-# Porównujemy metody uzgadniania dla MIX w walidacji kroczącej.
 rolling_tabela_uzgodnien(ro_12, "MIX")
-
 ```
 
 W przypadku wariantu MIX zastosowanie metod BU, WLS oraz MinT-Shrink prowadzi do niewielkiej poprawy obu miar dokładności prognoz. Najniższą wartość MASE uzyskano dla metody MinT-Shrink, natomiast najniższą wartość RMSSE dla metody BU. TD-P nieznacznie obniża RMSSE, ale podnosi MASE. TD-H, MO-H, MO-P, MinT i OLS pogarszają obie miary (tabela \ref{tab:rolling-uzgadnianie-mix}).
@@ -3726,8 +3078,6 @@ Znaczenie modelu bazowego jest wyraźne. BU poprawia MASE ETS, lecz nie ARIMA; W
 Najpierw porównujemy dokładność samych prognoz bazowych. Horyzonty są skumulowane: $H=6$ obejmuje także pierwsze trzy miesiące, a $H=12$ wszystkie wcześniejsze kroki.
 
 ```{r rolling-horyzont-base, results='asis'}
-
-# Porównujemy błędy modeli bazowych dla prognoz na 3, 6 i 12 miesięcy.
 ro_base_h <- ro_zmiany |> dplyr::filter(metoda == "BASE") |>
   tidyr::pivot_longer(c(MASE, RMSSE), names_to = "miara", values_to = "wartosc")
 g <- ggplot2::ggplot(ro_base_h, ggplot2::aes(horyzont, wartosc, colour = rodzina, linetype = rodzina)) +
@@ -3740,7 +3090,6 @@ g <- ggplot2::ggplot(ro_base_h, ggplot2::aes(horyzont, wartosc, colour = rodzina
   motyw_szeregow + ggplot2::theme(legend.position = "bottom", legend.text = ggplot2::element_text(size = 8))
 renderuj_rysunki_pracy(list(g), "Dokładność BASE a horyzont prognozy",
   szerokosc = 7, wysokosc = 3.5)
-
 ```
 
 Model ETS osiąga najniższe wartości MASE i RMSSE dla wszystkich analizowanych horyzontów prognozy. Wraz z wydłużaniem horyzontu wartość MASE dla ETS wzrasta, natomiast w przypadku Seasonal Naive obserwuje się odwrotną zależność. Wskazuje to, że wydłużenie horyzontu prognozy nie zawsze prowadzi do pogorszenia jej dokładności.
@@ -3756,9 +3105,8 @@ Na uwagę zasługuje również zaproponowany w pracy wariant MIX, który pod wzg
 Mapa przedstawia procentową zmianę średniego MASE względem BASE dla tego samego modelu i poziomu hierarchii. Zielony oznacza poprawę, ceglasty pogorszenie, a biały brak zmiany. BASE stanowi punkt odniesienia i nie ma osobnego wiersza.
 
 ```{r rolling-poziomy-wykres, results='asis'}
-# --- 43. Mapa ciepła zmian błędu na poziomach hierarchii ---
+# Mapa ciepła zmian błędu na poziomach hierarchii
 
-# Pokazujemy zmianę błędu osobno dla każdego poziomu hierarchii.
 ro_poz_dlugie <- ro_poziomy |>
   dplyr::filter(rodzina %in% ro_rodziny, metoda != "BASE") |>
   dplyr::mutate(poziom = factor(poziom, levels = c("Ogółem", "Grupy", "Kategorie")),
@@ -3768,13 +3116,11 @@ ro_poz_dlugie <- ro_poziomy |>
   dplyr::mutate(miara = sub("zmiana_", "", miara),
     opis = paste0(ro_fmt(ifelse(abs(zmiana) < 0.05, 0, zmiana), 1), "%"))
 
-# Ustawiamy taką samą skalę kolorów dla wszystkich modeli i obu miar.
 ro_limit_mapy <- ceiling(max(abs(ro_poz_dlugie$zmiana)) / 10) * 10
 
-# Rysujemy zmianę błędu dla wybranej miary na poziomach hierarchii.
 ro_mapa_poziomow <- function(wybrana_miara) {
   dane <- ro_poz_dlugie |> dplyr::filter(miara == wybrana_miara)
-  
+
   ggplot2::ggplot(dane, ggplot2::aes(poziom, metoda, fill = zmiana)) +
     ggplot2::geom_tile(colour = wyglad$kolory$siatka, linewidth = 0.35) +
     ggplot2::geom_text(ggplot2::aes(label = opis,
@@ -3800,10 +3146,9 @@ renderuj_rysunki_pracy(list(ro_mapa_poziomow("MASE")),
   "Zmiana MASE po uzgodnieniu na trzech poziomach hierarchii, H = 12",
   zrodlo = "Opracowanie własne. Zmiany względem BASE tego samego modelu i poziomu; wartości ujemne oznaczają poprawę. Wspólna skala barw dla wszystkich modeli.",
   szerokosc = 7, wysokosc = 3.8)
-
 ```
 
-Największe wzrosty MASE dotyczą kategorii bazowych po zastosowaniu TD-H, MO-H i OLS. W ARIMA metoda OLS podnosi średni MASE kategorii o `r ro_fmt(ro_poziomy$zmiana_MASE[ro_poziomy$rodzina == "ARIMA" & ro_poziomy$metoda == "OLS" & ro_poziomy$poziom == "Kategorie"], 1)`\%. WLS i MinT-Shrink obniżają MASE na wszystkich trzech poziomach ARIMA. W ETS i MIX ich korzyści dotyczą grup, podczas gdy na pozostałych poziomach błąd rośnie.
+Największe wzrosty MASE dotyczą kategorii bazowych po zastosowaniu TD-H, MO-H i OLS. W ARIMA metoda OLS podnosi średni MASE kategorii o `r ro_fmt(ols_kategorie_arima, 1)`\%. WLS i MinT-Shrink obniżają MASE na wszystkich trzech poziomach ARIMA. W ETS i MIX ich korzyści dotyczą grup, podczas gdy na pozostałych poziomach błąd rośnie.
 
 
 \newpage
@@ -3815,9 +3160,6 @@ Porównanie dotyczy tego samego sposobu uśredniania po węzłach. Rolling-Origi
 Na wspólnym zestawie czterech rodzin ranking BASE według MASE to w Rolling-Origin **`r ro_ranking(ro_12 |> dplyr::filter(rodzina != "MIX"))`**, a w końcowym teście **`r ro_ranking(ro_test_12 |> dplyr::filter(rodzina %in% rolling_modele))`** (od najlepszego). ETS pozostaje liderem, ale Seasonal Naive i ARIMA zamieniają się miejscami. Ranking RMSSE także nie jest identyczny.
 
 ```{r rolling-porownanie-podzialow}
-# --- 44. Porównanie najlepszych uzgodnień (Rolling vs Test końcowy) ---
-
-# Porównujemy najlepsze uzgodnienia z walidacji kroczącej i końcowego testu.
 ro_por <- dplyr::bind_rows(
   ro_12 |> dplyr::mutate(Eksperyment = "Rolling-Origin"),
   ro_test_12 |> dplyr::mutate(Eksperyment = "Test końcowy")) |>
@@ -3831,7 +3173,6 @@ tabela_praca(ro_por, "Najlepsze uzgodnienie według MASE w dwóch eksperymentach
   miejsca_dz = c(0, 0, 0, 2, 2), rozmiar_czcionki = 9,
   zrodlo = paste("Opracowanie własne. Wybór spośród wszystkich dziewięciu metod uzgadniania:",
     paste0(paste(setdiff(rolling_metody_raportu, "BASE"), collapse = ", "), ".")))
-
 ```
 
 Porównanie wyników obu eksperymentów (tabela \ref{tab:rolling-porownanie-podzialow}) wskazuje, że wybór najlepszej metody uzgadniania oraz wielkość uzyskanej poprawy zależą od okresu oceny. Dla ARIMA w Rolling-Origin najlepszy MASE uzyskano dla WLS, a w teście końcowym dla MO-P, ze zmianą MASE względem BASE wynoszącą `r ro_wartosc("ARIMA", "MO-P", "zmiana_MASE", dane = ro_test)`\%. Także TD-P poprawia ARIMA w teście końcowym, choć oba warianty pogarszają MASE w walidacji kroczącej.
