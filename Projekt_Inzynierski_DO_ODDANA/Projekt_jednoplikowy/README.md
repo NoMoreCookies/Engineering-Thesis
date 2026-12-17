@@ -43,4 +43,4 @@ z wersji modułowej.
 
 Podczas generowania dokument sprawdza kompletność wyników, spójność
 hierarchii i poprawność miar dla BASE oraz dziewięciu metod uzgadniania:
-BU, TD-H, TD-P, MO-H, MO-P, OLS, WLS-Var, MinT i MinT-Shrink.
+BU, TD-H, TD-P, MO-H, MO-P, OLS, WLS, MinT i MinT-Shrink.

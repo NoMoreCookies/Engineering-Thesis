@@ -1557,6 +1557,8 @@ bc_wykres("ARIMA", c("Grupa 1", "Podatki od przedsiębiorstw"))
 
 ## Prognozy mieszane ETS i ARIMA
 
+\enlargethispage{\baselineskip}
+
 Na podstawie MASE z walidacji wewnętrznej transformację wybieramy dla
 **`r sum(bc_decyzje$bc)` z `r nrow(bc_decyzje)`** par szereg-model.
 Wybrane warianty ponownie dopasowujemy na pełnym treningu i oceniamy
@@ -1888,7 +1890,7 @@ if (!requireNamespace("corpcor", quietly = TRUE)) {
 }
 uzg2_metody <- c(
   "BASE", "BU", "TD-H", "TD-P", "MO-H", "MO-P",
-  "OLS", "WLS-Var", "MinT", "MinT-Shrink"
+  "OLS", "WLS", "MinT", "MinT-Shrink"
 )
 uzg2_rodziny <- c("Naive", "SNaive", "ETS", "ARIMA", "ETS_BC", "ARIMA_BC", "MIX")
 uzg2_tol <- 1e-7
@@ -2013,8 +2015,11 @@ macierze_wag <- function(E, S) {
   stopifnot(is.matrix(E), ncol(E) == nrow(S), nrow(E) >= ncol(E) + 3L,
             all(is.finite(E)))
   W_mint <- stats::cov(E)
+  # WLS skaluje błędy średnimi kwadratami reszt bez centrowania (FPP2, rozdz. 10.7).
+  wariancje_wls <- colMeans(E^2)
   wariancje <- diag(W_mint)
-  if (any(!is.finite(wariancje)) || any(wariancje <= 0)) {
+  if (any(!is.finite(wariancje)) || any(wariancje <= 0) ||
+      any(!is.finite(wariancje_wls)) || any(wariancje_wls <= 0)) {
     stop("WLS/MinT: zerowa lub niepoprawna wariancja reszt w co najmniej jednym węźle.")
   }
   # Przy macierzy bliskiej osobliwości dodajemy małą wartość na przekątnej.
@@ -2025,7 +2030,7 @@ macierze_wag <- function(E, S) {
   W_shrink <- corpcor::cov.shrink(E, lambda.var = 0, verbose = FALSE)
   W <- list(
     OLS = diag(nrow(S)),
-    `WLS-Var` = diag(wariancje),
+    `WLS` = diag(wariancje_wls),
     MinT = W_mint,
     `MinT-Shrink` = W_shrink
   )
@@ -2380,7 +2385,7 @@ zmienione_zestawy_05 <- srednie_05 |>
 naj_wezly_05 <- srednie_05 |> filter(metoda != "BASE") |> slice_min(MASE_wezly)
 naj_poziomy_05 <- srednie_05 |> filter(metoda != "BASE") |> slice_min(MASE_poziomy)
 # Ustawiamy nazwy metod wyświetlane w raporcie.
-nazwy_metod_05 <- c("WLS-Var" = "WLS", "MinT-Shrink" = "MinT Shrink")
+nazwy_metod_05 <- c("MinT-Shrink" = "MinT Shrink")
 nazwa_metody_05 <- function(metody) coalesce(unname(nazwy_metod_05[metody]), metody)
 nazwy_05 <- function(x) paste(paste(x$model, nazwa_metody_05(x$metoda), sep = " + "), collapse = " oraz ")
 wagi_raport_05 <- uzg2_diagnostyka_wag |>
@@ -2537,22 +2542,22 @@ wykres_zmian_bledu_05("OLS")
 
 ## Uzgadnianie metodą Optimal-WLS
 
-WLS (*weighted least squares*) minimalizuje ważoną sumę kwadratów odchyleń od bazy. Waga szeregu jest odwrotnością wariancji jego reszt jednokrokowych z treningu. Węzły o większej wariancji mogą przyjąć większe korekty.
+WLS (*weighted least squares*) minimalizuje ważoną sumę kwadratów odchyleń od bazy. Waga szeregu jest odwrotnością średniego kwadratu jego reszt jednokrokowych z treningu, obliczanego bez odejmowania średniej reszt. Węzły o większym średnim kwadracie reszt mogą przyjąć większe korekty.
 
-Macierz kowariancji w tym wariancie jest diagonalna, więc wagi nie uwzględniają zależności między resztami różnych szeregów. [Hyndman i Athanasopoulos, *Forecasting: Principles and Practice*, rozdz. 11.3](https://otexts.com/fpptr/reconciliation.html).
+Macierz wag w tym wariancie jest diagonalna, więc nie uwzględnia zależności między resztami różnych szeregów. Przyjmujemy $W = \operatorname{diag}(T^{-1}\sum_{t=1}^{T} e_t e_t^\top)$, gdzie $T$ oznacza liczbę wspólnych, kompletnych miesięcy reszt treningowych. [Hyndman i Athanasopoulos, *Forecasting: Principles and Practice*, wyd. 2, rozdz. 10.7](https://otexts.com/fpp2/hierarchical-forecasting.html#the-optimal-reconciliation-approach).
 
 ```{r tabela-wls-05}
 # Porównujemy MASE przed uzgodnieniem metodą WLS i po nim.
-wyniki_metody_05("WLS-Var")
+wyniki_metody_05("WLS")
 ```
 
-**`r bilans_metody_05("WLS-Var")`**
+**`r bilans_metody_05("WLS")`**
 
-WLS poprawia najwięcej pojedynczych par szereg–model spośród badanych metod. W ARIMA obniża MASE podatków od osób fizycznych do 0,416, ale podnosi błąd Grupy 2 do 2,038. W ETS średni MASE po węzłach spada z 1,490 do 1,483, a przy równych wagach poziomów rośnie z 1,154 do 1,158 (tabele \ref{tab:tabela-wls-05} i \ref{tab:tabela-srednich-mase-05}).
+WLS poprawia najwięcej pojedynczych par szereg–model spośród badanych metod. W ARIMA obniża MASE podatków od osób fizycznych do 0,416, ale podnosi błąd Grupy 2 do 2,041. W ETS średni MASE po węzłach spada z 1,490 do 1,483, a przy równych wagach poziomów rośnie z 1,154 do 1,158 (tabele \ref{tab:tabela-wls-05} i \ref{tab:tabela-srednich-mase-05}).
 
 ```{r wykres-wls-05, fig.height=2.2, fig.cap="Miesięczne zmiany błędów w parach o największym spadku i wzroście MASE. Osie pionowe mają różne skale."}
 # Pokazujemy wybrane zmiany błędów po uzgodnieniu metodą WLS.
-wykres_zmian_bledu_05("WLS-Var")
+wykres_zmian_bledu_05("WLS")
 ```
 
 
@@ -2702,7 +2707,7 @@ tabela_zmian_05(srednie_do_tabeli_05,
 
 **Wpływ wag na ocenę liderów.** Po węzłach ETS + MinT ma najniższy błąd po uzgodnieniu i poprawia wynik bazowego ETS. Po poziomach wygrywa ETS + WLS, choć jego błąd jest nieco większy niż przed uzgodnieniem. Dla ETS wszystkie trzy warianty (WLS, MinT i MinT Shrink) obniżają średnią po węzłach i podnoszą ją po poziomach (tabele \ref{tab:tabela-srednich-mase-05} i \ref{tab:tabela-zmian-srednich-05}).
 
-W ETS + WLS średni MASE kategorii spada `r zmiana_poziomu_05("ETS", "WLS-Var", "Kategorie")`, a w grupach rośnie `r zmiana_poziomu_05("ETS", "WLS-Var", "Grupy")`. Przy równych wagach poziomów wzrosty błędu grup i ogółem przeważają nad poprawą kategorii.
+W ETS + WLS średni MASE kategorii spada `r zmiana_poziomu_05("ETS", "WLS", "Kategorie")`, a w grupach rośnie `r zmiana_poziomu_05("ETS", "WLS", "Grupy")`. Przy równych wagach poziomów wzrosty błędu grup i ogółem przeważają nad poprawą kategorii.
 
 
 <!-- Przeprowadzamy walidację kroczącą. -->
@@ -3211,9 +3216,9 @@ Transformacja nie zawsze prowadziła jednak do poprawy dokładności prognoz. Sz
 
 ## Skuteczność metod uzgadniania prognoz
 
-Porównanie obejmuje BASE oraz BU, TD-H, TD-P, MO-H, MO-P, OLS, WLS-Var, MinT i MinT-Shrink.
+Porównanie obejmuje BASE oraz BU, TD-H, TD-P, MO-H, MO-P, OLS, WLS, MinT i MinT-Shrink.
 
-TD i MO działają tak samo jak w rozdziale uzgadniania: warianty H wykorzystują udziały historyczne, a warianty P udziały prognozowane. W każdej iteracji udziały historyczne i macierze wag wyznaczamy wyłącznie z lokalnego treningu. WLS-Var odpowiada metodzie nazwanej wcześniej WLS.
+TD i MO działają tak samo jak w rozdziale uzgadniania: warianty H wykorzystują udziały historyczne, a warianty P udziały prognozowane. W każdej iteracji udziały historyczne i macierze wag wyznaczamy wyłącznie z lokalnego treningu. WLS odpowiada metodzie nazwanej wcześniej WLS.
 
 Zmianę obliczamy jako $100\%\cdot(E_{\mathrm{metoda}}/E_{\mathrm{BASE}}-1)$ dla tej samej rodziny i tego samego horyzontu. **Wartość ujemna oznacza poprawę**, a dodatnia pogorszenie.
 
@@ -3222,23 +3227,23 @@ Zmianę obliczamy jako $100\%\cdot(E_{\mathrm{metoda}}/E_{\mathrm{BASE}}-1)$ dla
 rolling_tabela_uzgodnien(ro_12, "ETS")
 ```
 
-Dla ETS metody BU, TD-P, WLS-Var i MinT-Shrink obniżają obie miary błędu. Największy spadek MASE daje BU (1,06\%), natomiast największy spadek RMSSE daje MinT-Shrink (0,57\%). WLS-Var zmniejsza MASE o 0,87\%, a RMSSE o 0,56\%. Poprawa po TD-P jest mniejsza: odpowiednio 0,35\% i 0,08\%. Korzyści są zatem niewielkie. Pozostałe metody zwiększają obie miary; szczególnie duże pogorszenie występuje dla TD-H i MO-H (tabela \ref{tab:rolling-uzgadnianie-ets}).
+Dla ETS metody BU, TD-P, WLS i MinT-Shrink obniżają obie miary błędu. Największy spadek MASE daje BU (1,06\%), natomiast największy spadek RMSSE daje MinT-Shrink (0,57\%). WLS zmniejsza MASE o 0,87\%, a RMSSE o 0,56\%. Poprawa po TD-P jest mniejsza: odpowiednio 0,35\% i 0,08\%. Korzyści są zatem niewielkie. Pozostałe metody zwiększają obie miary; szczególnie duże pogorszenie występuje dla TD-H i MO-H (tabela \ref{tab:rolling-uzgadnianie-ets}).
 
 ```{r rolling-uzgadnianie-arima, results='asis'}
 # Porównujemy metody uzgadniania dla ARIMA w walidacji kroczącej.
 rolling_tabela_uzgodnien(ro_12, "ARIMA")
 ```
 
-W przypadku modelu ARIMA spadek MASE uzyskano jedynie dla metod WLS-Var oraz MinT-Shrink; obie obniżają też RMSSE. MinT nieznacznie obniża RMSSE, lecz podnosi MASE. Żaden z wariantów TD i MO nie poprawia obu miar względem BASE. MASE po MO-P rośnie o `r ro_wartosc("ARIMA", "MO-P", "zmiana_MASE")`\%, a po TD-P o `r ro_wartosc("ARIMA", "TD-P", "zmiana_MASE")`\%. TD-H, MO-H i OLS prowadzą do wyraźnego pogorszenia dokładności prognoz (tabela \ref{tab:rolling-uzgadnianie-arima}).
+W przypadku modelu ARIMA spadek MASE uzyskano jedynie dla metod WLS oraz MinT-Shrink; obie obniżają też RMSSE. MinT nieznacznie obniża RMSSE, lecz podnosi MASE. Żaden z wariantów TD i MO nie poprawia obu miar względem BASE. MASE po MO-P rośnie o `r ro_wartosc("ARIMA", "MO-P", "zmiana_MASE")`\%, a po TD-P o `r ro_wartosc("ARIMA", "TD-P", "zmiana_MASE")`\%. TD-H, MO-H i OLS prowadzą do wyraźnego pogorszenia dokładności prognoz (tabela \ref{tab:rolling-uzgadnianie-arima}).
 
 ```{r rolling-uzgadnianie-mix, results='asis'}
 # Porównujemy metody uzgadniania dla MIX w walidacji kroczącej.
 rolling_tabela_uzgodnien(ro_12, "MIX")
 ```
 
-W przypadku wariantu MIX zastosowanie metod BU, WLS-Var oraz MinT-Shrink prowadzi do niewielkiej poprawy obu miar dokładności prognoz. Najniższą wartość MASE uzyskano dla metody MinT-Shrink, natomiast najniższą wartość RMSSE dla metody BU. TD-P nieznacznie obniża RMSSE, ale podnosi MASE. TD-H, MO-H, MO-P, MinT i OLS pogarszają obie miary (tabela \ref{tab:rolling-uzgadnianie-mix}).
+W przypadku wariantu MIX zastosowanie metod BU, WLS oraz MinT-Shrink prowadzi do niewielkiej poprawy obu miar dokładności prognoz. Najniższą wartość MASE uzyskano dla metody MinT-Shrink, natomiast najniższą wartość RMSSE dla metody BU. TD-P nieznacznie obniża RMSSE, ale podnosi MASE. TD-H, MO-H, MO-P, MinT i OLS pogarszają obie miary (tabela \ref{tab:rolling-uzgadnianie-mix}).
 
-Znaczenie modelu bazowego jest wyraźne. BU poprawia MASE ETS, lecz nie ARIMA; WLS-Var i MinT-Shrink poprawiają oba błędy we wszystkich trzech rodzinach: ETS, ARIMA i MIX. Duża strata OLS może wynikać z przenoszenia korekt na szeregi o małej skali.
+Znaczenie modelu bazowego jest wyraźne. BU poprawia MASE ETS, lecz nie ARIMA; WLS i MinT-Shrink poprawiają oba błędy we wszystkich trzech rodzinach: ETS, ARIMA i MIX. Duża strata OLS może wynikać z przenoszenia korekt na szeregi o małej skali.
 
 ## Wpływ horyzontu prognozy
 
@@ -3313,7 +3318,7 @@ renderuj_rysunki_pracy(list(ro_mapa_poziomow("MASE")),
   szerokosc = 7, wysokosc = 3.8)
 ```
 
-Największe wzrosty MASE dotyczą kategorii bazowych po zastosowaniu TD-H, MO-H i OLS. W ARIMA metoda OLS podnosi średni MASE kategorii o `r ro_fmt(ro_poziomy$zmiana_MASE[ro_poziomy$rodzina == "ARIMA" & ro_poziomy$metoda == "OLS" & ro_poziomy$poziom == "Kategorie"], 1)`\%. WLS-Var i MinT-Shrink obniżają MASE na wszystkich trzech poziomach ARIMA. W ETS i MIX ich korzyści dotyczą grup, podczas gdy na pozostałych poziomach błąd rośnie.
+Największe wzrosty MASE dotyczą kategorii bazowych po zastosowaniu TD-H, MO-H i OLS. W ARIMA metoda OLS podnosi średni MASE kategorii o `r ro_fmt(ro_poziomy$zmiana_MASE[ro_poziomy$rodzina == "ARIMA" & ro_poziomy$metoda == "OLS" & ro_poziomy$poziom == "Kategorie"], 1)`\%. WLS i MinT-Shrink obniżają MASE na wszystkich trzech poziomach ARIMA. W ETS i MIX ich korzyści dotyczą grup, podczas gdy na pozostałych poziomach błąd rośnie.
 
 
 \newpage
@@ -3340,9 +3345,9 @@ tabela_praca(ro_por, "Najlepsze uzgodnienie według MASE w dwóch eksperymentach
     paste0(paste(setdiff(rolling_metody_raportu, "BASE"), collapse = ", "), ".")))
 ```
 
-Porównanie wyników obu eksperymentów (tabela \ref{tab:rolling-porownanie-podzialow}) wskazuje, że wybór najlepszej metody uzgadniania oraz wielkość uzyskanej poprawy zależą od okresu oceny. Dla ARIMA w Rolling-Origin najlepszy MASE uzyskano dla WLS-Var, a w teście końcowym dla MO-P, ze zmianą MASE względem BASE wynoszącą `r ro_wartosc("ARIMA", "MO-P", "zmiana_MASE", dane = ro_test)`\%. Także TD-P poprawia ARIMA w teście końcowym, choć oba warianty pogarszają MASE w walidacji kroczącej.
+Porównanie wyników obu eksperymentów (tabela \ref{tab:rolling-porownanie-podzialow}) wskazuje, że wybór najlepszej metody uzgadniania oraz wielkość uzyskanej poprawy zależą od okresu oceny. Dla ARIMA w Rolling-Origin najlepszy MASE uzyskano dla WLS, a w teście końcowym dla MO-P, ze zmianą MASE względem BASE wynoszącą `r ro_wartosc("ARIMA", "MO-P", "zmiana_MASE", dane = ro_test)`\%. Także TD-P poprawia ARIMA w teście końcowym, choć oba warianty pogarszają MASE w walidacji kroczącej.
 
-Dla ETS najniższy MASE uzgodnionych prognoz daje BU w Rolling-Origin, a MinT w teście końcowym. Jest to zgodne z wcześniejszym rozdziałem uzgadniania, w którym MinT uzyskał najniższą średnią MASE po węzłach dla ETS. Dla MIX zwycięża odpowiednio MinT-Shrink oraz WLS-Var. W teście końcowym WLS-Var zmienia MASE o `r ro_wartosc("MIX", "WLS-Var", "zmiana_MASE", dane = ro_test)`\%, a RMSSE o `r ro_wartosc("MIX", "WLS-Var", "zmiana_RMSSE", dane = ro_test)`\% względem BASE (tabela \ref{tab:rolling-porownanie-podzialow}).
+Dla ETS najniższy MASE uzgodnionych prognoz daje BU w Rolling-Origin, a MinT w teście końcowym. Jest to zgodne z wcześniejszym rozdziałem uzgadniania, w którym MinT uzyskał najniższą średnią MASE po węzłach dla ETS. Dla MIX zwycięża odpowiednio MinT-Shrink oraz WLS. W teście końcowym WLS zmienia MASE o `r ro_wartosc("MIX", "WLS", "zmiana_MASE", dane = ro_test)`\%, a RMSSE o `r ro_wartosc("MIX", "WLS", "zmiana_RMSSE", dane = ro_test)`\% względem BASE (tabela \ref{tab:rolling-porownanie-podzialow}).
 
 Uzyskane wyniki wskazują, że skuteczność metod uzgadniania zależy zarówno od zastosowanego modelu bazowego, jak i analizowanego okresu prognozowania. Nie można zatem wskazać jednej metody, która w każdych warunkach zapewnia największą dokładność prognoz.
 
@@ -3354,15 +3359,15 @@ Uzyskane wyniki wskazują, że skuteczność metod uzgadniania zależy zarówno 
 
 Korzyści z BC na wewnętrznym roku zależą od szeregu; zapis nie pozwala oddzielić ich wpływu na zewnętrzne prognozy.
 
-**Metoda uzgadniania i poziom hierarchii (pytanie 2).** WLS-Var i MinT-Shrink dają niewielkie średnie korzyści dla ETS, ARIMA i MIX, ale nie na każdym poziomie i nie w każdym oknie. Dla $H=12$ najdokładniejszą konfiguracją w porównywanym zestawie według MASE jest `r (ro_12 |> dplyr::slice_min(MASE, n = 1))$rodzina` / `r (ro_12 |> dplyr::slice_min(MASE, n = 1))$metoda` z MASE `r ro_fmt(min(ro_12$MASE))` (tabela \ref{tab:rolling-uzgadnianie-ets}). OLS może wyraźnie pogorszyć dokładność, zwłaszcza w kategoriach bazowych. Spójność została sprawdzona obliczeniowo, lecz nie jest równoznaczna z mniejszym błędem.
+**Metoda uzgadniania i poziom hierarchii (pytanie 2).** WLS i MinT-Shrink dają niewielkie średnie korzyści dla ETS, ARIMA i MIX, ale nie na każdym poziomie i nie w każdym oknie. Dla $H=12$ najdokładniejszą konfiguracją w porównywanym zestawie według MASE jest `r (ro_12 |> dplyr::slice_min(MASE, n = 1))$rodzina` / `r (ro_12 |> dplyr::slice_min(MASE, n = 1))$metoda` z MASE `r ro_fmt(min(ro_12$MASE))` (tabela \ref{tab:rolling-uzgadnianie-ets}). OLS może wyraźnie pogorszyć dokładność, zwłaszcza w kategoriach bazowych. Spójność została sprawdzona obliczeniowo, lecz nie jest równoznaczna z mniejszym błędem.
 
 Nie przeprowadzono testów statystycznych różnic między metodami.
 
-**Horyzont (pytanie 3).** Nie ma jednego kierunku zmian dla wszystkich modeli ani obu miar. Lider uzgadniania ETS według MASE zmienia się z TD-P przy $H=3$, przez WLS-Var przy $H=6$, na BU przy $H=12$, natomiast dla ARIMA i MIX pozostaje stały w tym eksperymencie. Wnioski dotyczą średniej z pierwszych $H$ miesięcy, a nie wyłącznie kroku $H$.
+**Horyzont (pytanie 3).** Nie ma jednego kierunku zmian dla wszystkich modeli ani obu miar. Lider uzgadniania ETS według MASE zmienia się z TD-P przy $H=3$, przez WLS przy $H=6$, na BU przy $H=12$, natomiast dla ARIMA i MIX pozostaje stały w tym eksperymencie. Wnioski dotyczą średniej z pierwszych $H$ miesięcy, a nie wyłącznie kroku $H$.
 
 **Uogólnienie (pytanie 4).** Procedura obejmuje tylko `r length(rolling_punkty)` iteracji jednego zbioru dochodów USA. Okna 12-miesięczne przesuwane co 3 miesiące nakładają się, a rozszerzające się treningi zawierają większość tych samych obserwacji. Błędy między iteracjami są więc zależne, a 15 iteracji nie stanowi 15 niezależnych eksperymentów.
 
 Ranking i liczba wygranych okien mają charakter opisowy; nie zastępują testu na nowych danych. Rozbieżności z końcowym podziałem pokazują wrażliwość wyników na okres oceny.
 
-Nie ma podstaw do uniwersalnej rekomendacji metody dla innych hierarchii. W projekcie uzasadnione jest dalsze porównywanie WLS-Var i MinT-Shrink z BASE oraz sprawdzanie kompromisu między dokładnością poziomów.
+Nie ma podstaw do uniwersalnej rekomendacji metody dla innych hierarchii. W projekcie uzasadnione jest dalsze porównywanie WLS i MinT-Shrink z BASE oraz sprawdzanie kompromisu między dokładnością poziomów.
 
