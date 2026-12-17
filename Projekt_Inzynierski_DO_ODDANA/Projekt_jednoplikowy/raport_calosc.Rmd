@@ -1245,11 +1245,9 @@ udzialy <- skladniki |>
 suma_wplywow <- sum(udzialy$lacznie)
 
 # Wyznaczamy udział każdej kategorii w całkowitych dochodach.
-# Udziały zapisujemy jako wartości od 0 do 1.
 
 udzialy <- udzialy |>
   mutate(udzial = lacznie / suma_wplywow)
-
 
 # ============================================================
 # 3. Przygotowanie schematu hierarchii
@@ -1329,9 +1327,7 @@ srodek <- mean(grupy_schemat$y)
 
 # Do danych historycznych dodajemy informacje o poziomach
 # hierarchii oraz etykiety potrzebne do tworzenia wykresów.
-# Uwzględniamy zarówno trening, jak i walidację.
 
-historia <- z_panelami(dane_ts)
 
 # Do analizy sezonowości wykorzystujemy wyłącznie pełne
 # lata ze zbioru treningowego.
@@ -1344,6 +1340,10 @@ sezony <- trening |>
     nr_miesiaca = as.integer(format(miesiac, "%m"))
   )
 
+# -----------------------
+# w tym fragmencie sztuczna inteligencja pomagała nam walidować
+# kod oraz pisać komentarze
+# -----------------------
 ```
 
 
@@ -1366,19 +1366,7 @@ Udział każdej kategorii określono jako stosunek sumy jej wpływów do sumy wp
 # Wykres struktury dochodów federalnych USA
 # ============================================================
 
-# Tworzymy wykres tylko wtedy, gdy zbiór treningowy zawiera
-# przynajmniej jeden pełny rok, a suma dochodów jest dodatnia.
-# W ten sposób unikamy tworzenia wykresu na podstawie pustych danych.
-
-if (nrow(pelne_lata) > 0L && suma_wplywow > 0) {
-
-  # Przedstawiamy udział poszczególnych kategorii
-  # w całkowitych dochodach federalnych USA.
-  #
-  # Dla udziałów mniejszych niż 5% umieszczamy etykiety
-  # procentowe na zewnątrz wykresu, aby poprawić czytelność.
-
-  wykres_kolowy(
+wykres_kolowy(
     dane = udzialy,
     podpis = "Struktura dochodów federalnych USA według kategorii",
     zrodlo = "Opracowanie własne na podstawie danych U.S. Treasury.",
@@ -1388,7 +1376,6 @@ if (nrow(pelne_lata) > 0L && suma_wplywow > 0) {
     szerokosc = 7,
     wysokosc = 4.8
   )
-}
 
 ```
 
@@ -1542,6 +1529,12 @@ ggplot() +
     plot.margin = margin(15, 15, 15, 15)
   )
 
+
+# ----------------------------------------
+# Powyższy fragment został napisany przez narzędzia sztucznej inteligencji.
+# Mieliśmy wizję jako zespół jak ten wykres ma wyglądać i była ona w 100% zgodna z propozycją AI.
+# ----------------------------------------
+
 ```
 
 Grupa 1 odpowiada za 52,6% całkowitych wpływów, a Grupa 2 za pozostałe 47,4% w okresie treningowym.
@@ -1573,7 +1566,6 @@ W każdej parze wykres po lewej przedstawia przebieg miesięczny, a wykres po pr
 
 # Dla wybranego szeregu tworzymy dwa wykresy:
 # przebieg historyczny oraz wykres sezonowości.
-# Oba wykresy umieszczamy obok siebie, aby ułatwić ich porównanie.
 
 para_wykresow_eda <- function(nazwa_wezla, podpis) {
 
@@ -1582,7 +1574,6 @@ para_wykresow_eda <- function(nazwa_wezla, podpis) {
   id <- wezly$id_wezla[wezly$wezel == nazwa_wezla]
 
   # Tworzymy wykres przebiegu historycznego.
-  # Zaznaczamy na nim granicę zbioru treningowego i walidacyjnego.
 
   przebieg <- wykres_szeregow(
     dane = historia,
@@ -1593,7 +1584,6 @@ para_wykresow_eda <- function(nazwa_wezla, podpis) {
 
   # Tworzymy wykres sezonowości na podstawie pełnych lat
   # ze zbioru treningowego.
-  # Obracamy nazwy miesięcy, aby poprawić ich czytelność.
 
   sezon <- wykres_sezonowosci(
     dane = sezony,
@@ -1612,9 +1602,8 @@ para_wykresow_eda <- function(nazwa_wezla, podpis) {
     nrow = 1L
   )
 
-  # Wyświetlamy połączone wykresy w raporcie,
-  # dodając wspólny podpis oraz źródło danych.
-
+  # Wyświetlamy połączone wykresy 
+  
   renderuj_rysunki_pracy(
     wykresy = list(polaczone_wykresy),
     podpis = podpis,
@@ -1638,8 +1627,6 @@ para_wykresow_eda <- function(nazwa_wezla, podpis) {
 ```{r eda-para-ogolem, results='asis'}
 
 # Przebieg historyczny i sezonowość dochodów ogółem.
-# Analizujemy zmiany dochodów w czasie oraz powtarzalność
-# ich rozkładu w poszczególnych miesiącach roku.
 
 para_wykresow_eda(
   nazwa_wezla = "Ogółem",
@@ -1666,8 +1653,6 @@ sprawdzenia stabilizacji zmienności.
 ```{r eda-para-grupa1, results='asis'}
 
 # Przebieg historyczny i sezonowość dochodów Grupy 1.
-# Analizujemy zmiany wpływów w czasie oraz ich powtarzalność
-# w poszczególnych miesiącach roku.
 
 para_wykresow_eda(
   nazwa_wezla = "Grupa 1",
@@ -1692,8 +1677,6 @@ wahań bywa większa w późniejszych latach.
 ```{r eda-para-grupa2, results='asis'}
 
 # Przebieg historyczny i sezonowość dochodów Grupy 2.
-# Analizujemy zmiany wpływów w czasie oraz ich powtarzalność
-# w poszczególnych miesiącach roku.
 
 para_wykresow_eda(
   nazwa_wezla = "Grupa 2",
@@ -1720,8 +1703,6 @@ po 2020 r. sugeruje potrzebę sprawdzenia transformacji Boxa-Coxa.
 ```{r eda-para-osoby, results='asis'}
 
 # Przebieg historyczny i sezonowość podatków od osób fizycznych.
-# Analizujemy zmiany wpływów z podatku PIT w czasie oraz ich
-# powtarzalność w poszczególnych miesiącach roku.
 
 para_wykresow_eda(
   nazwa_wezla = "Podatki od osób fizycznych",
@@ -1748,9 +1729,6 @@ Przebieg szeregu jest zbliżony do przebiegu Grupy 1, zarówno pod względem zmi
 ```{r eda-para-ubezpieczenia, results='asis'}
 
 # Przebieg historyczny i sezonowość wpływów z ubezpieczeń
-# społecznych i emerytur.
-# Analizujemy zmiany wpływów w czasie oraz ich powtarzalność
-# w poszczególnych miesiącach roku.
 
 para_wykresow_eda(
   nazwa_wezla = "Ubezpieczenia i emerytury",
@@ -1777,8 +1755,6 @@ oraz tendencję wzrostową.
 ```{r eda-para-przedsiebiorstwa, results='asis'}
 
 # Przebieg historyczny i sezonowość podatków od przedsiębiorstw.
-# Analizujemy zmiany wpływów z podatku CIT w czasie oraz ich
-# powtarzalność w poszczególnych miesiącach roku.
 
 para_wykresow_eda(
   nazwa_wezla = "Podatki od przedsiębiorstw",
@@ -1803,8 +1779,6 @@ wrześniu i grudniu.
 ```{r eda-para-cla, results='asis'}
 
 # Przebieg historyczny i sezonowość wpływów z ceł.
-# Analizujemy zmiany wpływów w czasie oraz ich powtarzalność
-# w poszczególnych miesiącach roku.
 
 para_wykresow_eda(
   nazwa_wezla = "Cła",
