@@ -9,7 +9,11 @@ projekt_wczytaj_etap("02_eda", envir = knitr::knit_global())
 
 ## Udział kategorii w dochodach ogółem
 
-W celu scharakteryzowania struktury dochodów federalnych USA wyznaczono procentowe udziały poszczególnych kategorii w łącznych wpływach. Obliczenia przeprowadzono na podstawie skumulowanych wartości dochodów z pełnych lat kalendarzowych należących do okresu treningowego (2016–2024). Analizę ograniczono do pełnych lat kalendarzowych zawartych w zbiorze treningowym, aby zapewnić jednakową reprezentację wszystkich miesięcy roku i ograniczyć wpływ sezonowości na oszacowanie struktury dochodów. Pominięto rok 2015, dla którego obserwacje rozpoczynają się w marcu, oraz rok 2025, którego część treningowa obejmuje jedynie okres od stycznia do października. Pozostałe miesiące 2025 r. należą do zbioru walidacyjnego i nie zostały wykorzystane do wyznaczania udziałów. Udział każdej kategorii określono jako stosunek sumy jej wpływów do sumy wpływów wszystkich siedmiu kategorii bazowych w tym samym okresie. Otrzymane wyniki przedstawiono na rysunku \ref{fig:udzialy-kategorii-wykres}.
+Strukturę dochodów federalnych USA opisano za pomocą procentowych udziałów kategorii w łącznych wpływach. Wykorzystano skumulowane dochody z pełnych lat kalendarzowych należących do okresu treningowego (2016–2024). Zapewnia to jednakową reprezentację wszystkich miesięcy roku i ogranicza wpływ sezonowości na oszacowanie struktury dochodów.
+
+Pominięto rok 2015, dla którego obserwacje rozpoczynają się w marcu, oraz rok 2025, którego część treningowa obejmuje jedynie okres od stycznia do października. Pozostałe miesiące 2025 r. należą do zbioru walidacyjnego i nie zostały wykorzystane do wyznaczania udziałów.
+
+Udział każdej kategorii określono jako stosunek sumy jej wpływów do sumy wpływów wszystkich siedmiu kategorii bazowych w tym samym okresie. Wyniki przedstawiono na rysunku \ref{fig:udzialy-kategorii-wykres}.
 
 
 ```{r udzialy-kategorii-wykres, results='asis'}
@@ -51,12 +55,13 @@ if (nrow(pelne_lata) > 0L && suma_wplywow > 0) {
 
 Analiza struktury dochodów wskazuje na znaczną koncentrację wpływów w dwóch największych kategoriach. Największy udział mają podatki od osób fizycznych (49,7%), a następnie wpływy z tytułu ubezpieczeń społecznych i emerytur (34,7%). Kategorie te odpowiadają łącznie za 84,4% analizowanych dochodów federalnych USA.
 
-Zaobserwowana dysproporcja wskazuje na istotne różnice skali pomiędzy szeregami czasowymi na najniższym poziomie hierarchii. Ma to znaczenie dla późniejszej oceny jakości prognoz, ponieważ miary błędów wyrażone w jednostkach bezwzględnych, takie jak MAE i RMSE, zależą od skali prognozowanych wartości. Z tego względu w analizie porównawczej zasadne jest posługiwanie się miarami skalowanymi, takimi jak MASE i RMSSE, umożliwiającymi ocenę błędów względem metody odniesienia.
+Kategorie bazowe różnią się znacznie skalą wpływów. Ma to znaczenie dla oceny prognoz, ponieważ miary bezwzględne, takie jak MAE i RMSE, zależą od skali prognozowanych wartości. Dlatego w porównaniach wykorzystujemy miary skalowane MASE i RMSSE, które odnoszą błędy do metody odniesienia.
 
 Znaczne różnice w wielkości wpływów poszczególnych kategorii mogą również kształtować charakterystykę szeregów zagregowanych na wyższych poziomach hierarchii. Można oczekiwać, że cechy grupy 1 będą w dużej mierze odzwierciedlały charakterystykę szeregu podatków od osób fizycznych, natomiast w przypadku grupy 2 dominujący wpływ będą miały szeregi ubezpieczeń społecznych i emerytur oraz podatków od przedsiębiorstw. W konsekwencji trend, sezonowość oraz dynamika zmian obserwowane na poziomie grup mogą być w znacznym stopniu determinowane przez szeregi o największym udziale w strukturze wpływów.
 
 ## Hierarchia
 
+Schemat przedstawia przyporządkowanie siedmiu kategorii bazowych do dwóch grup pośrednich oraz dochodów ogółem.
 
 ```{r hierarchia, echo=FALSE, fig.width=8, fig.height=5, fig.align="center", fig.cap="Struktura hierarchiczna miesięcznych dochodów federalnych USA."}
 # RENDEROWANIE SCHEMATU | rysujemy trzy poziomy bez nowych przeliczeń:
@@ -192,6 +197,7 @@ ggplot() +
 ```
 
 Grupa 1 odpowiada za 52,6% całkowitych wpływów, a Grupa 2 za pozostałe 47,4% w okresie treningowym.
+
 Przeprowadzono weryfikację spójności hierarchicznej danych poprzez sprawdzenie zgodności sum wartości szeregów na poszczególnych poziomach agregacji.
 
 
@@ -205,7 +211,9 @@ społecznych i emerytur, podatków od przedsiębiorstw oraz ceł. Akcyza,
 podatki od spadków i darowizn oraz pozostałe dochody odpowiadają łącznie
 za `r liczba(100 * sum(udzialy$udzial[udzialy$kategoria %in% c("Akcyza", "Podatki od spadków i darowizn", "Pozostałe dochody")]))`%
 wpływów w pełnych latach treningowych. Ich wzorce sezonowe są mniej
-wyraźne, wpływ na grupy jest mały i nie posiadają ciekawych z punktu widzenia analizy cech.
+wyraźne, a ich wpływ na przebieg grup jest niewielki.
+
+W każdej parze wykres po lewej przedstawia przebieg miesięczny, a wykres po prawej porównuje profile sezonowe poszczególnych lat. Pod wykresami omówiono najważniejsze cechy szeregu.
 
 ```{r eda-przygotowanie-par, include=FALSE}
 # Funkcje wspólne zwracają wykresy; zapisujemy dopiero gotową parę.

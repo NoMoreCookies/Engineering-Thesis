@@ -1,3 +1,5 @@
+\clearpage
+
 # Wstęp
 
 ## Wprowadzenie do tematyki pracy
@@ -5,8 +7,6 @@
 Prognozowanie szeregów czasowych polega na przewidywaniu przyszłych wartości na podstawie danych historycznych. W niniejszej pracy analizowane są dochody federalne Stanów Zjednoczonych, które można rozpatrywać zarówno jako dochody ogółem, jak i w podziale na poszczególne kategorie wpływów. Taki sposób organizacji danych pozwala na utworzenie hierarchicznej struktury szeregów czasowych.
 
 Podstawowym problemem prognozowania hierarchicznych szeregów czasowych jest zachowanie spójności prognoz na wszystkich poziomach hierarchii. W przypadku niezależnego prognozowania poszczególnych szeregów suma prognoz kategorii bazowych nie musi być równa prognozie dochodów ogółem. Rozwiązaniem tego problemu są metody uzgadniania prognoz, które zapewniają ich zgodność ze strukturą hierarchii. W pracy zbadano, czy zastosowanie tych metod, oprócz zapewnienia spójności, pozwala również poprawić dokładność prognoz.
-
-\newpage
 
 ## Cele i pytania badawcze
 
@@ -29,7 +29,7 @@ Realizacja celu głównego obejmuje następujące cele szczegółowe:
    Bottom-Up, Top-Down, Middle-Out, OLS, WLS oraz MinT względem prognoz
    bazowych (BASE).
 2. **Ocena wpływu modelu bazowego** — zbadanie, jak wybór modelu Naive,
-   Seasonal Naive, ETS lub ARIMA wpływa na dokładność prognoz przed
+   Seasonal Naive (SNaive), ETS lub ARIMA wpływa na dokładność prognoz przed
    uzgadnianiem i po nim.
 3. **Zbadanie wpływu horyzontu prognozy** — określenie, jak skuteczność
    poszczególnych metod zmienia się wraz z wydłużaniem horyzontu
@@ -62,6 +62,7 @@ Przyjętym celom odpowiadają następujące pytania badawcze:
 Analiza dotyczy miesięcznych dochodów federalnych Stanów Zjednoczonych
 od marca 2015 r. do października 2026 r. Dane pochodzą z tabeli 9 raportu
 *Monthly Treasury Statement* Departamentu Skarbu USA. 
+
 Przyjęta hierarchia obejmuje siedem kategorii bazowych, dwie grupy pośrednie i dochody
 ogółem, tworząc łącznie dziesięć szeregów czasowych.
 

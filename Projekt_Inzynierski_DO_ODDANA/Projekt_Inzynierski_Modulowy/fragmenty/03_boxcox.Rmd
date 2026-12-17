@@ -47,7 +47,9 @@ bc_wykres <- function(rodzina, przyklady) {
 
 ## Cel i warunki stosowania
 
-Gdy wraz ze wzrostem dochodów rośnie amplituda miesięcznych wahań, modelowi trudniej opisać je na jednej skali. Transformacja Boxa-Coxa (BC) może wyrównać zmienność szeregu i ułatwić modelowanie sezonowości. Sprawdzamy, **dla których szeregów transformacja zmniejsza błąd prognoz ETS i ARIMA na kolejne 12 miesięcy**.
+Gdy wraz ze wzrostem dochodów rośnie amplituda miesięcznych wahań, modelowi trudniej opisać je na jednej skali. Transformacja Boxa-Coxa (BC) może wyrównać zmienność szeregu i ułatwić modelowanie sezonowości.
+
+Sprawdzamy, dla których szeregów transformacja zmniejsza błąd prognoz ETS i ARIMA na kolejne 12 miesięcy.
 
 W stosowanej wersji transformacji wszystkie wartości muszą być dodatnie. Sprawdzamy więc minimum każdego szeregu. Jeśli jest niższe niż 0,5 mld USD, do wszystkich obserwacji dodajemy taką samą stałą, aby minimum wyniosło 0,5 mld USD. Wymagały tego akcyza, podatki od przedsiębiorstw oraz podatki od spadków i darowizn.
 
@@ -55,6 +57,8 @@ Dla każdego szeregu parametr $\lambda \in \left[0,1 \right]$ dobierano metodą 
 funkcji `BoxCox.lambda()` pakietu `forecast`.
 
 ## Plan eksperymentu
+
+Wybór skali i końcową ocenę prognoz przeprowadzono w odrębnych okresach. Tabela \ref{tab:bc-podzial} przedstawia kolejne etapy eksperymentu.
 
 ```{r bc-podzial}
 tabela_praca(tibble(
@@ -83,7 +87,7 @@ MASE to średni błąd bezwzględny z 12 miesięcy oceny podzielony przez średn
 bc_tabela(bc_ets)
 ```
 
-**ETS z BC wygrywa w `r sum(bc_ets$bc)` z `r nrow(bc_ets)` szeregów.** Największy spadek MASE występuje w ubezpieczeniach i emeryturach (`r bc_zmiana(bc_ets, "Ubezpieczenia i emerytury")`), a najwyższy wzrost obserwujemy dla szeregu „Podatki od przedsiębiorstw”, gdzie MASE rośnie o `r bc_zmiana(bc_ets, "Podatki od przedsiębiorstw")`.
+**ETS z BC wygrywa w `r sum(bc_ets$bc)` z `r nrow(bc_ets)` szeregów.** Największy spadek MASE występuje w ubezpieczeniach i emeryturach (`r bc_zmiana(bc_ets, "Ubezpieczenia i emerytury")`), a najwyższy wzrost obserwujemy dla szeregu „Podatki od przedsiębiorstw”, gdzie MASE rośnie o `r bc_zmiana(bc_ets, "Podatki od przedsiębiorstw")` (tabela \ref{tab:bc-wyniki-ets}).
 
 ```{r bc-przyklady-ets, fig.height=2.55, fig.cap="Prognozy ETS przed transformacją i po niej na tle rzeczywistych wpływów."}
 bc_wykres("ETS", c("Ubezpieczenia i emerytury", "Podatki od przedsiębiorstw"))
@@ -99,7 +103,9 @@ Funkcja `auto.arima()` dobiera model ARIMA osobno na każdej skali. Prognozy wyz
 bc_tabela(bc_arima)
 ```
 
-**ARIMA z BC wygrywa w `r sum(bc_arima$bc)` z `r nrow(bc_arima)` szeregów.** W grupie 1 MASE spada z `r liczba(bc_arima$MASE_bez[bc_arima$wezel == "Grupa 1"], 3)` do `r liczba(bc_arima$MASE_po[bc_arima$wezel == "Grupa 1"], 3)`, czyli o `r bc_zmiana(bc_arima, "Grupa 1")`. To największa poprawa w całym eksperymencie. Największy wzrost MASE obserwujemy ponownie dla szeregu „Podatki od przedsiębiorstw”. Wartość błędu rośnie o `r bc_zmiana(bc_arima, "Podatki od przedsiębiorstw")`.
+**ARIMA z BC wygrywa w `r sum(bc_arima$bc)` z `r nrow(bc_arima)` szeregów.** W grupie 1 MASE spada z `r liczba(bc_arima$MASE_bez[bc_arima$wezel == "Grupa 1"], 3)` do `r liczba(bc_arima$MASE_po[bc_arima$wezel == "Grupa 1"], 3)`, czyli o `r bc_zmiana(bc_arima, "Grupa 1")`. To największa poprawa w całym eksperymencie (tabela \ref{tab:bc-wyniki-arima}).
+
+Największy wzrost MASE obserwujemy ponownie dla szeregu „Podatki od przedsiębiorstw”. Wartość błędu rośnie o `r bc_zmiana(bc_arima, "Podatki od przedsiębiorstw")` (tabela \ref{tab:bc-wyniki-arima}).
 
 ```{r bc-przyklady-arima, fig.height=2.15, fig.cap="Prognozy ARIMA przed transformacją i po niej na tle rzeczywistych wpływów."}
 bc_wykres("ARIMA", c("Grupa 1", "Podatki od przedsiębiorstw"))
@@ -107,10 +113,8 @@ bc_wykres("ARIMA", c("Grupa 1", "Podatki od przedsiębiorstw"))
 
 ## Prognozy mieszane ETS i ARIMA
 
-Transformację wybieramy dla **`r sum(bc_decyzje$bc)` z `r nrow(bc_decyzje)`**
-par szereg-model na podstawie MASE z walidacji wewnętrznej. Wybrane warianty
-ponownie dopasowujemy na pełnym treningu. Ich dokładność oceniamy w końcowym
-oknie walidacji.
-
-Dla ceł korzyść jest niewielka. MASE spada o `r bc_zmiana(bc_ets, "Cła")`
-w ETS oraz o `r bc_zmiana(bc_arima, "Cła")` w ARIMA.
+Na podstawie MASE z walidacji wewnętrznej transformację wybieramy dla
+**`r sum(bc_decyzje$bc)` z `r nrow(bc_decyzje)`** par szereg-model.
+Wybrane warianty ponownie dopasowujemy na pełnym treningu i oceniamy
+w końcowym oknie walidacji. Dla ceł korzyść jest niewielka: MASE spada o `r bc_zmiana(bc_ets, "Cła")`
+w ETS oraz o `r bc_zmiana(bc_arima, "Cła")` w ARIMA (tabele \ref{tab:bc-wyniki-ets} i \ref{tab:bc-wyniki-arima}).

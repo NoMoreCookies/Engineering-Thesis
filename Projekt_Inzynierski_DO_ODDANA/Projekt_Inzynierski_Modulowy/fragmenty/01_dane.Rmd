@@ -11,7 +11,7 @@ projekt_wczytaj_etap("01_dane", envir = knitr::knit_global())
 ## Charakterystyka danych
 
 `r opis_zrodla` Podstawową charakterystykę zbioru oraz jego podział
-chronologiczny przedstawiono w poniższej tabeli.
+chronologiczny przedstawiono w tabeli \ref{tab:charakterystyka}.
 
 
 ```{r charakterystyka}
@@ -66,7 +66,7 @@ Dane źródłowe obejmują `r dplyr::n_distinct(pozycje$kod)` kodów składowych
 które zagregowano do `r n_kategorii` kategorii bazowych. Kontrola kompletności
 nie wykazała brakujących obserwacji dla analizowanych kodów w rozpatrywanym okresie.
 
-Kategorię „Ubezpieczenia i emerytury” utworzono przez zsumowanie trzech pozycji źródłowych: wpływów z ubezpieczeń związanych z zatrudnieniem i powszechnym systemem emerytalnym (kod 50), ubezpieczenia od bezrobocia (kod 60) oraz pozostałych systemów emerytalnych (kod 70). [Agregacja odpowiada kategorii „Social Insurance and Retirement Receipts” stosowanej przez Departament Skarbu USA.](https://fiscaldata.treasury.gov/static-data/published-reports/mts/MonthlyTreasuryStatement_202610.pdf#page=36)
+Kategorię „Ubezpieczenia i emerytury” utworzono przez zsumowanie trzech pozycji źródłowych. Są to wpływy z ubezpieczeń związanych z zatrudnieniem i powszechnym systemem emerytalnym (kod 50), ubezpieczenia od bezrobocia (kod 60) oraz pozostałych systemów emerytalnych (kod 70). [Agregacja odpowiada kategorii „Social Insurance and Retirement Receipts” stosowanej przez Departament Skarbu USA.](https://fiscaldata.treasury.gov/static-data/published-reports/mts/MonthlyTreasuryStatement_202610.pdf#page=36)
 
 
 ## Podział chronologiczny

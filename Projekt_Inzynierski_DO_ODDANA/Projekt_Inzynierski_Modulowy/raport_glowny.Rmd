@@ -13,6 +13,9 @@ output:
     number_sections: true
     latex_engine: xelatex
     fig_crop: false
+    includes:
+      in_header: R/typografia.tex
+    pandoc_args: ["--lua-filter=R/typografia.lua"]
 header-includes:
   - \usepackage{booktabs}
   - \usepackage{float}

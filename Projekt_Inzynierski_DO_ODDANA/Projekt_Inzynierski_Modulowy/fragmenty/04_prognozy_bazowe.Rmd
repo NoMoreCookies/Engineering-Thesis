@@ -20,7 +20,7 @@ naj_trudniejszy_04 <- zwyciezcy_04 |> slice_max(MASE, n = 1, with_ties = FALSE)
 # Dokładność prognoz bazowych
 
 Dla każdej pary szereg–model obliczono MASE prognoz bazowych na końcowym
-zbiorze walidacyjnym. Tabela zestawia wyniki modeli Naive, SNaive, ETS
+zbiorze walidacyjnym. Tabela \ref{tab:tabela-mase-bazowy-04} zestawia wyniki modeli Naive, SNaive, ETS
 i ARIMA. Dla ETS i ARIMA zastosowano skalę wybraną wcześniej dla danego
 szeregu. Najniższy MASE wskazuje najtrafniejszy model dla danego szeregu.
 Wyniki stanowią punkt odniesienia do oceny, jak uzgadnianie prognoz zmienia
@@ -40,15 +40,17 @@ tabela_praca(mase_04, "MASE prognoz bazowych w końcowym okresie walidacji",
   zrodlo = "Opracowanie własne. Pogrubiono najniższy MASE w każdym wierszu.")
 ```
 
-**Porównanie modeli w całej hierarchii.** Średnia po węzłach daje każdemu szeregowi wagę 10%, więc na kategorie przypada 70% wyniku. Druga średnia nadaje po jednej trzeciej wagi ogółem, grupom i kategoriom. Wewnątrz danego poziomu wszystkie węzły ważą tyle samo.
+**Porównanie modeli w całej hierarchii.** Średnia po węzłach daje każdemu szeregowi wagę 10%, więc na kategorie przypada 70% wyniku.
+
+Druga średnia nadaje po jednej trzeciej wagi ogółem, grupom i kategoriom. Wewnątrz danego poziomu wszystkie węzły ważą tyle samo.
 
 \clearpage
 
 ## Wnioski
 
-- **Dochody ogółem.** Najniższy MASE osiąga `r ogolem_04$model` (`r fmt04(ogolem_04$MASE)`). Ten wynik dotyczy samej prognozy łącznych wpływów.
-- **Dokładność w całej hierarchii.** Przy równych wagach węzłów najniższy MASE ma `r paste(naj_wezly_04$model, collapse = " / ")` (`r fmt04(min(naj_wezly_04$MASE_wezly))`), a przy równych wagach poziomów `r paste(naj_poziomy_04$model, collapse = " / ")` (`r fmt04(min(naj_poziomy_04$MASE_poziomy))`). Najczęściej wygrywa `r paste(naj_wezlow_04$model, collapse = " / ")`, osiągając najniższy MASE w `r max(naj_wezlow_04$liczba)` z 10 węzłów. Liczba wygranych i średni MASE opisują różne cechy modelu. Średnia uwzględnia też wielkość przewagi lub straty.
-- **Najtrudniejszy szereg.** Nawet najlepszy wynik dla szeregu „`r naj_trudniejszy_04$wezel`” wynosi `r fmt04(naj_trudniejszy_04$MASE)`. Każda kategoria, w tym cła, odpowiada za 10% średniej po węzłach i około 4,8% średniej po poziomach.
+- **Dochody ogółem.** Najniższy MASE osiąga `r ogolem_04$model` (`r fmt04(ogolem_04$MASE)`). Ten wynik dotyczy samej prognozy łącznych wpływów (tabela \ref{tab:tabela-mase-bazowy-04}).
+- **Dokładność w całej hierarchii.** Przy równych wagach węzłów najniższy MASE ma `r paste(naj_wezly_04$model, collapse = " / ")` (`r fmt04(min(naj_wezly_04$MASE_wezly))`), a przy równych wagach poziomów `r paste(naj_poziomy_04$model, collapse = " / ")` (`r fmt04(min(naj_poziomy_04$MASE_poziomy))`). Najczęściej wygrywa `r paste(naj_wezlow_04$model, collapse = " / ")`, osiągając najniższy MASE w `r max(naj_wezlow_04$liczba)` z 10 węzłów. Liczba wygranych i średni MASE opisują różne cechy modelu. Średnia uwzględnia też wielkość przewagi lub straty (tabela \ref{tab:tabela-mase-bazowy-04}).
+- **Najtrudniejszy szereg.** Nawet najlepszy wynik dla szeregu „`r naj_trudniejszy_04$wezel`” wynosi `r fmt04(naj_trudniejszy_04$MASE)`. Każda kategoria, w tym cła, odpowiada za 10% średniej po węzłach i około 4,8% średniej po poziomach (tabela \ref{tab:tabela-mase-bazowy-04}).
 
 ```{r wykres-bazowy-04, fig.cap="Prognozy bazowe na końcowym zbiorze walidacyjnym. Punkty oznaczają rzeczywiste wpływy.", fig.height=3.0}
 ids_04 <- c(ogolem_04$id_wezla, naj_trudniejszy_04$id_wezla)
@@ -68,4 +70,6 @@ ggplot(d_04, aes(miesiac)) +
   motyw_szeregow
 ```
 
-RMSSE silniej uwzględnia duże błędy miesięczne. Po przejściu z MASE na RMSSE najlepszy model zmienia się w `r sum(zwyciezcy_04$model != zwyciezcy_04$rmsse)` z 10 węzłów. W dalszej analizie porównujemy uzgodnione prognozy z tymi samymi prognozami bazowymi.
+RMSSE silniej uwzględnia duże błędy miesięczne. Po przejściu z MASE na RMSSE najlepszy model zmienia się w `r sum(zwyciezcy_04$model != zwyciezcy_04$rmsse)` z 10 węzłów.
+
+W dalszej analizie porównujemy uzgodnione prognozy z tymi samymi prognozami bazowymi.

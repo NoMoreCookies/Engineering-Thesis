@@ -1,0 +1,20 @@
+% Wspólny skład raportu i samodzielnych sekcji.
+\usepackage{needspace}
+\usepackage{etoolbox}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt plus 1pt minus 1pt}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
+\setlength{\abovecaptionskip}{6pt}
+\frenchspacing
+\raggedbottom
+\AtBeginDocument{\hyphenation{Naive SNaive ARIMA ETS MASE RMSSE MinT}}
+
+% Nie rozdzielamy pojedynczego wiersza akapitu między sąsiednie strony.
+\clubpenalty=10000
+\widowpenalty=10000
+\displaywidowpenalty=10000
+
+% Rezerwujemy miejsce na nagłówek i początek następującego po nim tekstu.
+\pretocmd{\section}{\Needspace{6\baselineskip}}{}{}
+\pretocmd{\subsection}{\Needspace{5\baselineskip}}{}{}
+\pretocmd{\subsubsection}{\Needspace{4\baselineskip}}{}{}

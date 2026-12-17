@@ -299,3 +299,9 @@ Kolory wykresów są zdefiniowane w `ustawienia_wygladu()` w `R/00_wspolne.R`.
 Poprawę błędu oznacza zieleń, pogorszenie ceglasty, a brak zmiany biel.
 Porównania Boxa-Coxa używają tych samych barw wariantów dla ETS i ARIMA.
 Odczyt cache odświeża paletę ze źródeł bez zmiany zapisanych wyników.
+
+Wspólny skład raportu i samodzielnych sekcji definiuje `R/typografia.tex`:
+akapity bez wcięć, stałe odstępy, ochrona nagłówków i pojedynczych wierszy
+na granicach stron. Filtr Pandoca `R/typografia.lua` wiąże jednoliterowe
+wyrazy z następnym słowem oraz wybrane liczby z jednostkami. Oba pliki
+są dołączane w YAML dokumentów; nie uczestniczą w obliczeniach modeli.
