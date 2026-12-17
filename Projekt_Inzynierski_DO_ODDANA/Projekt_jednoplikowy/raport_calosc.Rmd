@@ -51,11 +51,6 @@ header-includes:
 
 # ============================================================
 # FUNKCJE POMOCNICZE DO RAPORTU
-# Projekt inżynierski - prognozowanie hierarchicznych szeregów
-#
-# W tym pliku trzymamy ustawienia raportu oraz funkcje, z których
-# korzystamy w różnych częściach projektu. Dzięki temu nie musimy
-# powtarzać kodu przy każdej tabeli i przy każdym wykresie.
 # ============================================================
 
 
@@ -72,17 +67,14 @@ knitr::opts_knit$set(root.dir = katalog_projektu)
 params <- list(
   plik_danych = file.path(katalog_projektu, "DANE", "DANE_FINANSOWE.csv"),
   zrodlo = "tabela 9 raportu Monthly Treasury Statement Departamentu Skarbu USA (Fiscal Data API)",
-  etykieta_sumy = "Ogółem",
-  h_walidacji = NULL  # NULL oznacza 12 miesięcy walidacji.
+  etykieta_sumy = "Ogółem"
 )
 
-# Poprawiamy skład tekstu w wygenerowanym PDF/HTML.
-# Twarde spacje zapobiegają zostawianiu na końcu wiersza np. "w", "z"
-# albo liczby oddzielonej od jednostki (np. 10 mld USD).
-# Samych danych i obliczeń to nie zmienia.
+# Poprawiamy skład tekstu w wygenerowanym pliku
+#----------------------------------------------------TEN FRAGMENT WYGENEROWAŁA NAM SZTUCZNA INTELIGENCJA (ODPOWIADA ON ZA UTRZYMANIE PRAWIDŁOWEJ TYPOGRAFII W WYGENEROWANYM PLIKU PDF)
+
 sciezka_typografii <- file.path(katalog_projektu, "raport_calosc_files", "typografia.lua")
 dir.create(dirname(sciezka_typografii), recursive = TRUE, showWarnings = FALSE)
-
 writeLines(c(
   "-- Twarde spacje w tekście; kod, wzory i dane wykresów pozostają bez zmian.",
   "function Inlines(elementy)",
@@ -105,11 +97,13 @@ writeLines(c(
   "end"
 ), sciezka_typografii, useBytes = TRUE)
 
+#----------------------------------------------------
+
 
 # 2. PAKIETY
 # ------------------------------------------------------------
 
-# Pakiety do przekształcania danych, modelowania oraz tworzenia raportu.
+# Pobranie potrzebnych pakietów
 library(dplyr)
 library(ggplot2)
 library(tibble)
@@ -167,12 +161,9 @@ knitr::opts_chunk$set(
 
 # Dane są miesięczne, więc jeden pełny sezon to 12 miesięcy.
 okres_sezonowy <- 12L
+
 # Jeżeli nie ustawimy innego horyzontu, przyjmujemy rok walidacji.
-h_walidacji <- if (is.null(params$h_walidacji)) {
-  okres_sezonowy
-} else {
-  params$h_walidacji
-}
+h_walidacji <-  okres_sezonowy
 
 # Zapis daty w formacie rok-miesiąc, np. 2026-12.
 miesiac <- function(x) {
@@ -181,8 +172,11 @@ miesiac <- function(x) {
 
 # Dobieramy kolor napisu do tła, aby podpisy były czytelne.
 # Dla ciemnego tła wybieramy biały, a dla jasnego ciemny napis.
+#----------------------------------------------------TEN FRAGMENT WYGENEROWAŁA NAM SZTUCZNA INTELIGENCJA (ODPOWIADA ON ZA UTRZYMANIE PRZEJRZYSTOŚCI NAPISÓW W TABELACH)
 kolor_etykiety <- function(tlo) {
+  
   # Luminancja opisuje postrzeganą jasność koloru.
+  
   luminancja <- function(kolory) {
     rgb <- t(grDevices::col2rgb(kolory)) / 255
     rgb <- ifelse(
@@ -204,6 +198,8 @@ kolor_etykiety <- function(tlo) {
     wyglad$kolory$tekst
   )
 }
+#----------------------------------------------------
+
 
 # Zamieniamy liczbę na napis z polskim przecinkiem dziesiętnym.
 liczba <- function(x, digits = wyglad$tabela$miejsca_dziesietne) {
@@ -218,8 +214,7 @@ liczba <- function(x, digits = wyglad$tabela$miejsca_dziesietne) {
 # 5. TWORZENIE TABEL
 # ------------------------------------------------------------
 
-# Podstawowa tabela do raportu. Przy tworzeniu PDF staramy się
-# umieścić ją możliwie blisko miejsca, w którym została wywołana.
+# Podstawowa tabela do raportu.
 
 tabela_raportu <- function(x, podpis, ...) {
   tab <- knitr::kable(
@@ -244,21 +239,16 @@ tabela_praca <- function(dane, podpis,
                          kryterium = "min",
                          kolumny_oceny = NULL) {
 
-  wyroznienie <- match.arg(wyroznienie, c("brak", "kolumny", "wiersze"))
-  kryterium <- match.arg(kryterium, c("min", "max"))
-  format_wyjscia <- if (knitr::is_latex_output()) "latex" else "html"
+  format_wyjscia <- "latex"
 
   # Jeżeli nie podamy kolumn do porównania, bierzemy wszystkie liczbowe.
-  indeksy <- if (is.null(kolumny_oceny)) {
-    which(vapply(dane, is.numeric, logical(1)))
-  } else if (is.character(kolumny_oceny)) {
+  indeksy <- if (is.character(kolumny_oceny)) {
     match(kolumny_oceny, names(dane))
   } else {
     kolumny_oceny
   }
 
   # Tworzymy tabelę wartości TRUE/FALSE, które pola mają być pogrubione.
-  # Wyniki porównujemy przed zaokrągleniem, aby nie robić sztucznych remisów.
   pogrub <- matrix(FALSE, nrow(dane), ncol(dane))
   if (wyroznienie != "brak") {
 
@@ -296,10 +286,13 @@ tabela_praca <- function(dane, podpis,
     font_size = rozmiar_czcionki,
     position = "center"
   )
+  
+  
   # Nagłówek wyróżniamy delikatnym kolorem.
   tab <- kableExtra::row_spec(
     tab, 0, bold = TRUE, color = "#1B365D", background = "#EEF2F6"
   )
+  
 
   for (j in indeksy) {
     if (any(pogrub[, j])) {
@@ -307,15 +300,13 @@ tabela_praca <- function(dane, podpis,
     }
   }
 
-  # Pod tabelą wyświetlamy źródło, o ile zostało podane.
-  if (!is.null(zrodlo) && nzchar(zrodlo)) {
-    tab <- kableExtra::footnote(
-      tab, general = zrodlo, general_title = "Źródło: ",
-      footnote_as_chunk = TRUE,
-      threeparttable = (format_wyjscia == "latex"),
-      fixed_small_size = TRUE, title_format = "italic"
-    )
-  }
+  # Pod tabelą wyświetlamy źródło.
+  tab <- kableExtra::footnote(
+    tab, general = zrodlo, general_title = "Źródło: ",
+    footnote_as_chunk = TRUE,
+    threeparttable = TRUE,
+    fixed_small_size = TRUE, title_format = "italic"
+  )
 
   tab
 }
@@ -325,7 +316,9 @@ tabela_praca <- function(dane, podpis,
 # ------------------------------------------------------------
 
 # W podpisach mogą wystąpić znaki specjalne, np. %, _, &.
-# Zamieniamy je na bezpieczny zapis dla LaTeX-a lub HTML-a.
+# Zamieniamy je na bezpieczny zapis dla LaTeX-a
+
+#----------------------------------------------------TEN FRAGMENT WYGENEROWAŁA NAM SZTUCZNA INTELIGENCJA (ODPOWIADA ON ZA PRAWIDŁOWE FORMATOWANIE ZNAKÓW SPECJALNYCH)
 tekst_latex <- function(x) {
   slownik <- c("\\" = "\\textbackslash{}", "{" = "\\{", "}" = "\\}",
     "#" = "\\#", "$" = "\\$", "%" = "\\%", "&" = "\\&", "_" = "\\_",
@@ -336,6 +329,7 @@ tekst_latex <- function(x) {
   paste0(znaki, collapse = "")
 }
 
+
 # Odpowiednik powyższej funkcji dla HTML.
 tekst_html <- function(x) {
   x <- gsub("&", "&amp;", x, fixed = TRUE)
@@ -343,27 +337,25 @@ tekst_html <- function(x) {
   x <- gsub(">", "&gt;", x, fixed = TRUE)
   gsub('"', "&quot;", x, fixed = TRUE)
 }
+#----------------------------------------------------
+
 
 
 # 7. ZAPISYWANIE I WSTAWIANIE WYKRESÓW
 # ------------------------------------------------------------
 
+
 # Funkcja zapisuje wykresy jako PDF lub PNG i dodaje je do raportu
 # z podpisem, numerem rysunku oraz źródłem.
-# W zwykłej sesji R po prostu zwraca obiekt wykresu.
 
+#----------------------------------------------------TEN FRAGMENT WYGENEROWAŁA NAM SZTUCZNA INTELIGENCJA (ODPOWIADA ON ZA PRAWIDŁOWE WYPISYWANIE WYKRESÓW)
 renderuj_rysunki_pracy <- function(wykresy, podpis,
                                   zrodlo = "Opracowanie własne.",
                                   szerokosc = 7,
                                   wysokosc = 4.8,
                                   zatrzymaj_pozycje = TRUE) {
 
-  pdf <- knitr::is_latex_output()
-
-  # Jeżeli nie tworzymy PDF/HTML, nie musimy zapisywać plików.
-  if (!pdf && !knitr::is_html_output()) {
-    return(if (length(wykresy) == 1L) wykresy[[1L]] else wykresy)
-  }
+  pdf <- TRUE
 
   etykieta <- gsub("[^A-Za-z0-9_-]", "-", knitr::opts_current$get("label"))
   fragmenty <- character(length(wykresy))
@@ -409,10 +401,11 @@ renderuj_rysunki_pracy <- function(wykresy, podpis,
         zrodlo_tekst, "</figcaption>\n</figure>\n")
     }
   }
-
+  
   knitr::asis_output(paste(fragmenty, collapse = "\n\n"))
 }
-
+#----------------------------------------------------
+  
 
 # 8. WYKRES KOŁOWY STRUKTURY DOCHODÓW
 # ------------------------------------------------------------
@@ -420,6 +413,9 @@ renderuj_rysunki_pracy <- function(wykresy, podpis,
 # Rysujemy wykres z pierścieniem i procentami przy kategoriach.
 # Większe udziały podpisujemy wewnątrz pierścienia, natomiast
 # mniejsze na zewnątrz - dzięki temu etykiety są czytelniejsze.
+
+#----------------------------------------------------TEN FRAGMENT WYGENEROWAŁA NAM SZTUCZNA INTELIGENCJA (ODPOWIADA ON ZA PRAWIDŁOWE FORMATOWANIE WYKRESU KOŁOWEGO W POCZĄTKOWEJ CZĘSCI RAPORTU)
+
 wykres_kolowy <- function(dane, podpis,
                           zrodlo = "Opracowanie własne.",
                           kolory = paleta,
@@ -564,6 +560,7 @@ wykres_kolowy <- function(dane, podpis,
 
   knitr::asis_output(paste0("\n", wynik, "\n"))
 }
+#----------------------------------------------------
 
 
 # 9. WYKRESY SZEREGÓW CZASOWYCH
@@ -571,7 +568,14 @@ wykres_kolowy <- function(dane, podpis,
 
 # Pokazujemy przebieg dochodów w czasie dla wybranych węzłów hierarchii.
 # Jasne tło i pionowa linia wskazują początek okresu walidacyjnego.
+
+#-------------------------
+# W tym fragmencie część kodu została wygenerowana przez AI, podczas prac zależało nam na 
+# profesjonalnej stylistyce wykresu i musieliśmy wspomóc się narzędziami sztucznej inteligencji aby odpowiednio
+# sformatować wygląd wykresu
+#-------------------------
 wykres_szeregow <- function(dane, id_wezlow, data_walidacji, rozmiar_czcionki = 9) {
+  
   # Najpierw zostawiamy tylko serie, które chcemy pokazać.
   wybrane <- dplyr::filter(dane, id_wezla %in% id_wezlow)
 
@@ -612,6 +616,13 @@ wykres_szeregow <- function(dane, id_wezlow, data_walidacji, rozmiar_czcionki = 
 # Na jednym wykresie nakładamy przebieg kolejnych lat.
 # Dzięki temu widać, w których miesiącach wpływy są zwykle wyższe
 # lub niższe. Ostatni rok wyróżniamy grubszą linią.
+
+#-------------------------
+# W tym fragmencie część kodu została wygenerowana przez AI, podczas prac zależało nam na 
+# znalezieniu odpowiedniego typu wykresu, który będzie odzwierciedlał zarówno trend jak i sezonowość
+# rozwiązanie zostało zaproponowane przez AI, kod następnie został przez nas zwalidowany a niektóre parametry zmienione.
+#-------------------------
+
 wykres_sezonowosci <- function(dane, id_wezlow, rozmiar_czcionki = 9) {
   # Najpierw zostawiamy tylko serie, które chcemy pokazać.
   wybrane <- dplyr::filter(dane, id_wezla %in% id_wezlow)
@@ -659,9 +670,6 @@ wykres_sezonowosci <- function(dane, id_wezlow, rozmiar_czcionki = 9) {
     )
 }
 
-
-# Nie korzystamy z cache w tej części raportu - po zmianie danych
-# wykresy i tabele mają być generowane z aktualnych obiektów.
 knitr::opts_chunk$set(cache = FALSE)
 
 ```
@@ -819,7 +827,7 @@ dane <- readr::read_csv(
 )
 
 # Usuwamy zbędne spacje i zapisujemy daty w formacie miesięcznym.
-
+# trimws usuwa białe znaki z początku i końca napisu
 dane <- dane |>
   mutate(
     kod = trimws(kod),
@@ -828,11 +836,9 @@ dane <- dane |>
   )
 
 # Oddzielamy poszczególne kategorie dochodów od wartości ogółem.
-# Wartość ogółem obliczymy samodzielnie jako sumę kategorii.
 
 pozycje <- dane |>
-  filter(kategoria != params$etykieta_sumy) |>
-  mutate(kategoria = stringr::str_squish(kategoria))
+  filter(kategoria != params$etykieta_sumy)
 
 # Opublikowane wartości ogółem zachowujemy do kontroli sum.
 
@@ -844,8 +850,7 @@ sumy_opublikowane <- dane |>
 pozycje <- left_join(
   pozycje,
   mapa_grup,
-  by = "kategoria",
-  relationship = "many-to-one"
+  by = "kategoria"
 )
 
 # Tworzymy ciąg wszystkich miesięcy z analizowanego okresu.
@@ -892,7 +897,8 @@ dane_ts <- skladniki |>
 # 3. Identyfikacja szeregów w hierarchii
 # ============================================================
 
-# Pobieramy informacje o wszystkich szeregach czasowych.
+# Wyodrębniamy identyfikatory wszystkich węzłów hierarchii,
+# pomijając indeksy wierszy przypisanych do poszczególnych szeregów.
 
 wezly <- dane_ts |>
   key_data() |>
@@ -934,8 +940,8 @@ wezly <- wezly |>
   arrange(poziom, wezel) |>
   mutate(id_wezla = row_number())
 
+
 # Przygotowujemy etykiety, które będą wyświetlane na wykresach.
-# Przy nazwach kategorii dodatkowo podajemy nazwę ich grupy.
 
 wezly <- wezly |>
   mutate(
@@ -986,7 +992,6 @@ kontrola_sumy <- inner_join(
 )
 
 # Zapisujemy podstawowe informacje o zbiorze danych.
-# Wykorzystamy je później w części opisowej raportu.
 
 n_kategorii <- nrow(mapa_grup)
 n_miesiecy <- length(miesiace)
@@ -1003,7 +1008,6 @@ opis_zrodla <- paste0(
 # ============================================================
 
 # Ostatnie h_walidacji miesięcy przeznaczamy na walidację.
-# Pozostałe obserwacje wykorzystujemy do dopasowania modeli.
 
 n_trening <- n_miesiecy - h_walidacji
 
@@ -1033,8 +1037,6 @@ pierwszy_miesiac_walidacji <- as.Date(min(daty_walidacji))
 
 # Funkcja dodaje do danych informacje o nazwach szeregów,
 # poziomach hierarchii i etykietach wyświetlanych na wykresach.
-#
-# Datę zamieniamy na format Date, wykorzystywany na osi czasu.
 
 z_panelami <- function(x) {
   
@@ -1053,7 +1055,6 @@ z_panelami <- function(x) {
 
 # Ustalamy wspólny wygląd wykresów szeregów czasowych.
 # Korzystamy z kolorów i rozmiarów zdefiniowanych w konfiguracji,
-# dzięki czemu wszystkie wykresy w raporcie mają podobny styl.
 
 motyw_szeregow <- theme_minimal(
   base_size = wyglad$wykres$tekst
