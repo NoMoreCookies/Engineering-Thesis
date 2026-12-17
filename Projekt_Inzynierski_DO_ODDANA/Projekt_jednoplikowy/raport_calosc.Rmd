@@ -589,6 +589,24 @@ Końcowe dwanaście miesięcy stanowi wydzielony zbiór walidacyjny.
 Dodatkowo w obrębie wcześniejszych danych przeprowadzana jest walidacja
 krocząca z rozszerzającym się oknem treningowym.
 
+## Przegląd literatury
+
+Hyndman i Athanasopoulos opisują strukturę prognoz hierarchicznych oraz metody
+Bottom-Up, Top-Down i Middle-Out. Z ich podręcznika zaczerpnięto również
+podstawy doboru modeli bazowych, skalowania błędów i oceny prognoz w walidacji
+kroczącej. [Hyndman i Athanasopoulos (2021), *Forecasting: Principles and Practice*, wyd. 3](https://otexts.com/fpp3/).
+
+Hyndman i in. przedstawili podejście, w którym prognozy wyznaczone osobno
+na wszystkich poziomach hierarchii są następnie łączone w spójny zestaw.
+Praca stanowi podstawę porównania metod klasycznych z uzgadnianiem
+regresyjnym OLS. [Hyndman i in. (2011), *Optimal combination forecasts for hierarchical time series*](https://robjhyndman.com/publications/hierarchical/).
+
+Wickramasuriya, Athanasopoulos i Hyndman zaproponowali uzgadnianie metodą
+MinT, które wykorzystuje macierz kowariancji błędów prognoz bazowych.
+W niniejszym projekcie zestawiono warianty różniące się sposobem oszacowania
+tej macierzy. WLS wykorzystuje wariancje reszt, MinT ich empiryczne
+kowariancje, a MinT Shrink stabilizuje oszacowanie korelacji między węzłami.
+[Wickramasuriya i in. (2019), *Optimal forecast reconciliation for hierarchical and grouped time series through trace minimization*](https://doi.org/10.1080/01621459.2018.1448825).
 
 
 ```{r obliczenia-01-dane, include=FALSE}
@@ -3824,21 +3842,57 @@ Uzyskane wyniki wskazują, że skuteczność metod uzgadniania zależy zarówno 
 
 \newpage
 
-## Wnioski i ograniczenia
+# Wnioski końcowe
 
-**Model bazowy (pytanie 1).** ETS z lokalnym wyborem skali daje najniższe średnie MASE i RMSSE BASE dla wszystkich badanych horyzontów. MIX nie uzyskuje przewagi nad ETS. Wybór rodziny ma większy wpływ na dokładność niż niewielkie zyski najlepiej działających uzgodnień.
+```{r dane-do-wnioskow-koncowych, include=FALSE}
+rankingi_koncowe <- srednie_05 |>
+  dplyr::group_by(metoda) |>
+  dplyr::summarise(
+    wezly = paste(model[order(MASE_wezly)], collapse = "/"),
+    poziomy = paste(model[order(MASE_poziomy)], collapse = "/"),
+    .groups = "drop"
+  )
+ranking_bazy_koncowy <- dplyr::filter(rankingi_koncowe, metoda == "BASE")
+rankingi_uzgodnione_koncowe <- dplyr::filter(rankingi_koncowe, metoda != "BASE")
 
-Korzyści z BC na wewnętrznym roku zależą od szeregu; zapis nie pozwala oddzielić ich wpływu na zewnętrzne prognozy.
+liderzy_horyzontow_koncowi <- ro_zmiany |>
+  dplyr::filter(rodzina %in% ro_rodziny, metoda != "BASE") |>
+  rolling_lider(c("rodzina", "horyzont"))
+lider_horyzontu_koncowy <- function(model, H) {
+  liderzy_horyzontow_koncowi |>
+    dplyr::filter(rodzina == model, horyzont == H) |>
+    dplyr::pull(metoda)
+}
+```
 
-**Metoda uzgadniania i poziom hierarchii (pytanie 2).** WLS i MinT-Shrink dają niewielkie średnie korzyści dla ETS, ARIMA i MIX, ale nie na każdym poziomie i nie w każdym oknie. Dla $H=12$ najdokładniejszą konfiguracją w porównywanym zestawie według MASE jest `r (ro_12 |> dplyr::slice_min(MASE, n = 1))$rodzina` / `r (ro_12 |> dplyr::slice_min(MASE, n = 1))$metoda` z MASE `r ro_fmt(min(ro_12$MASE))` (tabela \ref{tab:rolling-uzgadnianie-ets}). OLS może wyraźnie pogorszyć dokładność, zwłaszcza w kategoriach bazowych. Spójność została sprawdzona obliczeniowo, lecz nie jest równoznaczna z mniejszym błędem.
+## Jak wybór modelu bazowego wpływa na dokładność prognoz po uzgodnieniu?
 
-Nie przeprowadzono testów statystycznych różnic między metodami.
+W końcowym teście średnio najlepiej z prognozowaniem naszych danych poradził sobie ETS. Za nim znalazły się kolejno SNaive, ARIMA i Naive. Co ciekawe, po uzgodnieniu prognoz ta kolejność często się utrzymywała. Przy równych wagach węzłów cały ranking pozostał taki sam dla `r sum(rankingi_uzgodnione_koncowe$wezly == ranking_bazy_koncowy$wezly)` z `r nrow(rankingi_uzgodnione_koncowe)` metod, a przy równych wagach poziomów dla `r sum(rankingi_uzgodnione_koncowe$poziomy == ranking_bazy_koncowy$poziomy)` z `r nrow(rankingi_uzgodnione_koncowe)` (tabele \ref{tab:tabela-mase-bazowy-04} i \ref{tab:tabela-srednich-mase-05}).
 
-**Horyzont (pytanie 3).** Nie ma jednego kierunku zmian dla wszystkich modeli ani obu miar. Lider uzgadniania ETS według MASE zmienia się z TD-P przy $H=3$, przez WLS przy $H=6$, na BU przy $H=12$, natomiast dla ARIMA i MIX pozostaje stały w tym eksperymencie. Wnioski dotyczą średniej z pierwszych $H$ miesięcy, a nie wyłącznie kroku $H$.
+Naszym zdaniem warto więc zacząć od sprawdzenia, które modele dobrze prognozują szeregi jeszcze przed uzgodnieniem. W naszym badaniu przewaga ETS na tym etapie często przekładała się na niższy błąd prognoz uzgodnionych. Wybór metody może jednak zmienić kolejność modeli. Na przykład po zastosowaniu Top-Down z udziałami historycznymi SNaive wyprzedził ETS, ponieważ błąd ETS wzrósł bardziej (tabele \ref{tab:tabela-srednich-mase-05} i \ref{tab:tabela-zmian-srednich-05}). Dlatego dobrą dokładność bazową traktujemy jako punkt wyjścia, a ostateczny wybór opieramy na wynikach po uzgodnieniu.
 
-**Uogólnienie (pytanie 4).** Procedura obejmuje tylko `r length(rolling_punkty)` iteracji jednego zbioru dochodów USA. Okna 12-miesięczne przesuwane co 3 miesiące nakładają się, a rozszerzające się treningi zawierają większość tych samych obserwacji. Błędy między iteracjami są więc zależne, a 15 iteracji nie stanowi 15 niezależnych eksperymentów.
+ETS uzyskał najniższy średni MASE prognoz bazowych również w walidacji kroczącej, choć ARIMA i SNaive zamieniły się miejscami (tabela \ref{tab:rolling-bazowe-tabela}). Te wyniki uzasadniają wybór ETS dla naszych danych. Przy innym zbiorze warto powtórzyć porównanie modeli bazowych, ponieważ ich skuteczność zależy od charakterystyki prognozowanych szeregów.
 
-Ranking i liczba wygranych okien mają charakter opisowy; nie zastępują testu na nowych danych. Rozbieżności z końcowym podziałem pokazują wrażliwość wyników na okres oceny.
+## Która metoda uzgadniania okazała się najskuteczniejsza?
 
-Nie ma podstaw do uniwersalnej rekomendacji metody dla innych hierarchii. W projekcie uzasadnione jest dalsze porównywanie WLS i MinT-Shrink z BASE oraz sprawdzanie kompromisu między dokładnością poziomów.
+Wyniki zależały od modelu bazowego i okresu, na którym ocenialiśmy prognozy. Dobrze widać to w tabeli \ref{tab:rolling-porownanie-podzialow}. Porównaliśmy najlepsze uzgodnienia dla ETS, ARIMA i MIX w walidacji kroczącej oraz w końcowym teście. W `r nrow(ro_por)` takich porównaniach pierwsze miejsce zajęło `r dplyr::n_distinct(ro_por$Metoda)` różnych metod. W walidacji kroczącej przy 12 miesiącach najniższy średni MASE uzyskał **ETS z Bottom-Up**. W końcowym teście w zestawieniu czterech modeli najlepszy wynik po węzłach dał **ETS z MinT**, a przy równych wagach poziomów **ETS z WLS** (tabele \ref{tab:tabela-srednich-mase-05} i \ref{tab:rolling-uzgadnianie-ets}).
 
+Przy interpretacji tych wyników ważne jest rozróżnienie między **najniższym błędem po uzgodnieniu** a **największą poprawą względem bazy**. MASE zarówno dla prognoz bazowych, jak i uzgodnionych liczyliśmy względem rzeczywistych obserwacji. Dopiero potem sprawdzaliśmy, o ile po uzgodnieniu zmienił się błąd danego modelu. Na przykład w walidacji kroczącej przy 12 miesiącach zmiana MASE dla ARIMA z WLS wyniosła `r ro_wartosc("ARIMA", "WLS", "zmiana_MASE")`\%, a końcowy wynik to `r ro_wartosc("ARIMA", "WLS")`. Dla ETS z Bottom-Up zmiana wyniosła `r ro_wartosc("ETS", "BU", "zmiana_MASE")`\%, a końcowy MASE `r ro_wartosc("ETS", "BU")`. Uzgodnienie przyniosło większą poprawę dla ARIMA, ale dokładniejszą prognozę uzyskaliśmy z ETS (tabele \ref{tab:rolling-uzgadnianie-ets} i \ref{tab:rolling-uzgadnianie-arima}).
+
+W naszych danych Bottom-Up wypadał dobrze na tle Top-Down i Middle-Out. W walidacji kroczącej przy 12 miesiącach uzyskał od obu wariantów tych metod niższy średni MASE dla ETS, ARIMA i MIX (tabele \ref{tab:rolling-uzgadnianie-ets}–\ref{tab:rolling-uzgadnianie-mix}). Bottom-Up zachowuje prognozy siedmiu kategorii i przelicza trzy agregaty. Warianty historyczne Top-Down i Middle-Out zmieniają także prognozy kategorii, a właśnie tam często obserwowaliśmy duże wzrosty błędu. To pomaga zrozumieć wynik Bottom-Up. Uwzględnienie niezmienionych kategorii w średniej jest tu uzasadnione, bo chcemy ocenić dokładność całej hierarchii. Rysunek \ref{fig:rolling-poziomy-wykres-1} pozwala dodatkowo zobaczyć, na których poziomach każda metoda zmieniła błąd.
+
+Warto też zwrócić uwagę na wyniki WLS i MinT Shrink. Przy 12 miesiącach obie metody poprawiały średni MASE i RMSSE dla ETS, ARIMA i MIX w walidacji kroczącej. Empiryczny MinT również wypadał lepiej od OLS dla tych trzech rodzin, choć jego wynik względem bazy zależał od modelu i miary (tabele \ref{tab:rolling-uzgadnianie-ets}–\ref{tab:rolling-uzgadnianie-mix}). Na podstawie tych porównań widzimy, które metody warto wziąć pod uwagę w pierwszej kolejności. Istotność statystyczna różnic pozostaje otwarta, ponieważ w projekcie nie przeprowadziliśmy formalnego testu.
+
+## Jak długość horyzontu wpływa na wyniki?
+
+W walidacji kroczącej średni MASE prognoz bazowych rósł wraz z wydłużaniem horyzontu dla ETS, ARIMA, Naive i MIX. Dla SNaive zaobserwowaliśmy odwrotną zależność. To ciekawy wynik, bo pokazuje, że uwzględnienie dalszych miesięcy nie musi zwiększać średniego błędu. W naszym eksperymencie porównywaliśmy pierwsze 3, 6 i 12 miesięcy tej samej prognozy. Spadek MASE dla SNaive oznacza więc, że błędy z dołączanych miesięcy obniżały średnią w badanych oknach. Dla RMSSE spadek utrzymał się do 6 miesięcy, po czym błąd wzrósł przy ocenie całego roku (rysunek \ref{fig:rolling-horyzont-base-1}).
+
+Horyzont miał znaczenie także dla wyboru metody uzgadniania. Dla ETS najlepszy według MASE był `r lider_horyzontu_koncowy("ETS", 3)` przy 3 miesiącach, `r lider_horyzontu_koncowy("ETS", 6)` przy 6 miesiącach i Bottom-Up (BU) przy 12 miesiącach. Dla ARIMA i MIX lider pozostał ten sam dla wszystkich trzech horyzontów. Sama zmiana pierwszego miejsca może przy tym oznaczać niewielką różnicę w dokładności. Na przykład przy 12 miesiącach Bottom-Up i WLS dla ETS uzyskały MASE odpowiednio `r ro_wartosc("ETS", "BU")` i `r ro_wartosc("ETS", "WLS")` (tabela \ref{tab:rolling-uzgadnianie-ets}). Warto więc sprawdzić zarówno to, która metoda wygrywa przy interesującym nas horyzoncie, jak i to, jak duża jest jej przewaga.
+
+## W jakim stopniu możemy uogólnić wyniki?
+
+Naszym zdaniem na podstawie tego projektu można wskazać metody, które warto przetestować, ale trudno polecić jeden model i jedną metodę dla każdego zbioru danych. Już w obrębie tej samej hierarchii najlepsze uzgodnienie zmieniało się między walidacją kroczącą a testem końcowym (tabela \ref{tab:rolling-porownanie-podzialow}). `r length(rolling_punkty)` iteracji pozwoliło nam sprawdzić różne okresy, jednak część okien się nakładała, a całe badanie dotyczyło jednego zbioru dochodów (rysunek \ref{fig:rolling-schemat-1}). Powtórzenie eksperymentu na innych danych pozwoliłoby sprawdzić, które zależności występują częściej.
+
+Podobną ostrożność uzasadnia porównanie z literaturą. W badaniu australijskiej turystyki Wickramasuriya i współautorzy uzyskali dla MinT Shrink najniższy RMSE wśród prognoz uzgodnionych na niemal wszystkich poziomach. U nas MinT Shrink również poprawiał wyniki w walidacji kroczącej, ale najniższy MASE osiągnął ETS z Bottom-Up (tabele \ref{tab:rolling-uzgadnianie-ets}–\ref{tab:rolling-uzgadnianie-mix}). Z kolei w przykładzie Hyndmana i Athanasopoulosa dla bazowych prognoz ETS zarówno MinT Shrink, jak i OLS osiągnęły niższy średni MASE niż Bottom-Up. [Wickramasuriya i in. (2019), sekcja 4](https://robjhyndman.com/papers/MinT.pdf#page=19). [Hyndman i Athanasopoulos (2021), tabela 11.2](https://otexts.com/fpp3/hierarchical-forecasting.html#tab:tourismaccuracy).
+
+Najbardziej ogólny wniosek z naszego projektu dotyczy więc sposobu wyboru. Warto zacząć od modeli, które dobrze prognozują szeregi bazowe, przetestować dla nich kilka metod uzgadniania i porównać końcowe błędy przy tym samym horyzoncie. Jeżeli w zastosowaniu szczególnie ważny jest jeden poziom hierarchii, jego wynik warto sprawdzić osobno.
