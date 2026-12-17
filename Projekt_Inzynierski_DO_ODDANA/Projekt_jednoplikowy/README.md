@@ -9,6 +9,12 @@ z zagnieżdżonym wyborem MIX. Pełne generowanie może trwać kilkadziesiąt mi
 blok `obliczenia-07-rolling-origin` jest najdłuższym etapem.
 Kod pozostaje w źródle; PDF prezentuje sam raport.
 
+MIX w teście końcowym i w rolling-origin korzysta z tych samych funkcji.
+Najpierw wybieramy BC według MASE na wcześniejszym roku walidacji,
+potem rodzinę modelu według RMSE na kolejnym roku. Przed prognozą
+odświeżamy wybór BC na całym dostępnym treningu. Prognozy i reszty
+MIX pochodzą z tych samych wybranych rodzin i wariantów BC.
+
 ## Uruchomienie
 
 Potrzebne są R (sprawdzono na 4.5.1), Pandoc, XeLaTeX i czcionka EB Garamond.
@@ -35,7 +41,6 @@ z wersji modułowej.
 
 ## Weryfikacja tej wersji
 
-Dokument uruchomiono od początku w osobnym katalogu zawierającym tylko
-Rmd i CSV. Porównano 22 zestawy wyników (w tym wszystkie prognozy i błędy
-rolling-origin) z wersją modułową, z tolerancją 1e-10. Sprawdzono także
-21 tabel, 26 rysunków, 40 odwołań do tabel i treść całego PDF-u.
+Podczas generowania dokument sprawdza kompletność wyników, spójność
+hierarchii i poprawność miar dla BASE oraz dziewięciu metod uzgadniania:
+BU, TD-H, TD-P, MO-H, MO-P, OLS, WLS-Var, MinT i MinT-Shrink.
