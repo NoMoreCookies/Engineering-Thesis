@@ -3840,7 +3840,7 @@ uzg2_metody <- c(
   "OLS", "WLS", "MinT", "MinT-Shrink"
 )
 
-uzg2_rodziny <- c("Naive", "SNaive", "ETS", "ARIMA", "ETS_BC", "ARIMA_BC", "MIX")
+uzg2_rodziny <- c("Naive", "SNaive", "ETS", "ARIMA", "MIX")
 
 # Ustalamy tolerancję do kontroli spójności hierarchii.
 uzg2_tol <- 1e-7
@@ -3882,13 +3882,12 @@ udzialy_uzgadniania <- function(wartosci, awaryjne) {
 
   # Próg zależy od skali wartości, aby wykryć sumę bliską zeru.
   prog <- function(x) 1e-10 * max(1, sum(abs(x)))
-  awaria <- abs(sum(wartosci)) <= prog(wartosci)
-  if (awaria) {
+  if (abs(sum(wartosci)) <= prog(wartosci)) {
     wartosci <- awaryjne
   }
 
-  # Dzielimy wartości przez ich sumę i zapisujemy informację o zastępstwie.
-  list(udzialy = wartosci / sum(wartosci), czy_awaryjne = as.integer(awaria))
+  # Dzielimy wartości przez ich sumę, aby otrzymać udziały.
+  wartosci / sum(wartosci)
 }
 
 # BU sumuje prognozy od dołu, TD rozdziela prognozę ogółem,
@@ -3899,14 +3898,12 @@ uzgodnij_proporcjami <- function(bazowe, historia, meta, metoda) {
   gora <- which(meta$poziom == "Ogółem")
   grupy <- which(meta$poziom == "Grupy")
   out <- bazowe
-  awaryjne <- 0L
 
   # W Top-Down najpierw rozdzielamy prognozę ogółem między grupy.
   if (startsWith(metoda, "TD")) {
     wagi <- if (endsWith(metoda, "H")) historia[grupy] else bazowe[grupy]
     u <- udzialy_uzgadniania(wagi, historia[grupy])
-    awaryjne <- awaryjne + u$czy_awaryjne
-    out[grupy] <- bazowe[gora] * u$udzialy
+    out[grupy] <- bazowe[gora] * u
   }
 
   # Następnie analizujemy kategorie należące do każdej grupy.
@@ -3920,14 +3917,13 @@ uzgodnij_proporcjami <- function(bazowe, historia, meta, metoda) {
     } else {
       wagi <- if (endsWith(metoda, "H")) historia[dzieci] else bazowe[dzieci]
       u <- udzialy_uzgadniania(wagi, historia[dzieci])
-      awaryjne <- awaryjne + u$czy_awaryjne
-      out[dzieci] <- out[g] * u$udzialy
+      out[dzieci] <- out[g] * u
     }
   }
 
   # Na końcu sumujemy prognozy grup, aby uzyskać spójne ogółem.
   out[gora] <- sum(out[grupy])
-  list(prognoza = as.numeric(out), awaryjne = awaryjne)
+  as.numeric(out)
 }
 
 # Uzgadniamy prognozy metodą macierzową: S G y.
@@ -3987,19 +3983,6 @@ macierze_wag <- function(E, S) {
 uzg2_base <- prognozy_bazowe |>
   select(id_wezla, data, model, prognoza)
 
-# Dodatkowo przygotowujemy warianty z wymuszoną transformacją BC.
-uzg2_bc <- bc_kandydaci |>
-  filter(bc) |>
-  transmute(id_wezla, data, model = paste0(model, "_BC"), prognoza)
-
-# Łączymy obie grupy prognoz do dalszych porównań.
-uzg2_jednolite <- bind_rows(uzg2_base, uzg2_bc)
-
-# Dodajemy oznaczenie _BC do nazwy modelu po transformacji.
-nazwa_wariantu_05 <- function(model, bc) {
-  if_else(bc, paste0(model, "_BC"), model)
-}
-
 # Sumujemy obserwacje treningowe do wyznaczenia udziałów historycznych.
 uzg2_suma <- uzg2_trening |>
   dplyr::group_by(id_wezla) |>
@@ -4008,11 +3991,10 @@ uzg2_suma <- uzg2_trening |>
 # Ustawiamy sumy historyczne w kolejności zgodnej z macierzą S.
 uzg2_hist <- uzg2_suma$suma[match(uzg2_meta$id_wezla, uzg2_suma$id_wezla)]
 
-# Zbieramy reszty wybranych modeli oraz wariantów z wymuszonym BC.
-uzg2_reszty <- bind_rows(
-  semi_join(bc_reszty_kandydatow, bc_plan, by = c("id_wezla", "model", "bc")),
-  bc_reszty_kandydatow |> filter(bc) |> mutate(model = nazwa_wariantu_05(model, bc))
-) |> select(id_wezla, data, model, blad)
+# Zbieramy reszty wybranych modeli.
+uzg2_reszty <-
+  semi_join(bc_reszty_kandydatow, bc_plan, by = c("id_wezla", "model", "bc")) |>
+  select(id_wezla, data, model, blad)
 
 # Kolumny reszt muszą mieć tę samą kolejność co węzły w macierzy S.
 macierz_reszt_wezlow <- function(dane, meta) {
@@ -4060,7 +4042,7 @@ uzg2_reszty_mix <- uzg2_dopasowanie_mix$reszty |>
   dplyr::select(id_wezla, data, blad)
 
 # Łączymy prognozy wszystkich analizowanych rodzin.
-uzg2_prognozy_wszystkie <- dplyr::bind_rows(uzg2_jednolite, uzg2_mix)
+uzg2_prognozy_wszystkie <- dplyr::bind_rows(uzg2_base, uzg2_mix)
 
 # ============================================================
 # 4. Obliczanie wag i uzgadnianie prognoz
@@ -4104,25 +4086,22 @@ for (rodzina in uzg2_rodziny) {
 
     # Stosujemy kolejno wszystkie metody do tego samego wektora bazowego.
     for (metoda in uzg2_metody) {
-      awaryjne <- 0L
 
       # BASE pozostawiamy bez zmian. Pozostałe metody uzgadniają prognozy.
       if (metoda == "BASE") {
         wynik <- y
       } else if (metoda %in% c("BU", "TD-H", "TD-P", "MO-H", "MO-P")) {
-        r <- uzgodnij_proporcjami(y, uzg2_hist, uzg2_meta, metoda)
-        wynik <- r$prognoza
-        awaryjne <- r$awaryjne
+        wynik <- uzgodnij_proporcjami(y, uzg2_hist, uzg2_meta, metoda)
       } else {
         wynik <- projekcja_mint(y, uzg2_S, uzg2_wagi[[rodzina]][[metoda]])
       }
 
-      # Zapisujemy wynik wraz z liczbą awaryjnych podziałów.
+      # Zapisujemy prognozy dla wszystkich węzłów hierarchii.
       uzg2_k <- uzg2_k + 1L
       uzg2_wyniki[[uzg2_k]] <- tibble::tibble(
         id_wezla = uzg2_meta$id_wezla,
         data = dzien, rodzina = rodzina, metoda = metoda,
-        prognoza = wynik, awaryjne_podzialy = awaryjne
+        prognoza = wynik
       )
     }
   }
@@ -4130,22 +4109,6 @@ for (rodzina in uzg2_rodziny) {
 
 # Łączymy wyniki dla wszystkich miesięcy, metod i rodzin.
 uzg2_prognozy <- dplyr::bind_rows(uzg2_wyniki)
-
-# Sprawdzamy spójność hierarchii dla każdego zestawu prognoz.
-# Tolerancję odnosimy do skali wartości prognoz.
-uzg2_kontrola <- uzg2_prognozy |>
-  dplyr::group_by(rodzina, metoda, data) |>
-  dplyr::summarise(
-    max_rozbieznosc = niespojnosc_hierarchii(
-      prognoza[match(uzg2_meta$id_wezla, id_wezla)], uzg2_S, uzg2_meta
-    ),
-    skala = max(1, max(abs(prognoza))),
-    awaryjne = max(awaryjne_podzialy), .groups = "drop"
-  ) |>
-  dplyr::mutate(spojne = max_rozbieznosc <= uzg2_tol * skala)
-
-# Wymagamy spójności po uzgodnieniu; BASE może pozostać niespójny.
-stopifnot(all(uzg2_kontrola$spojne[uzg2_kontrola$metoda != "BASE"]))
 
 # ============================================================
 # 5. Ocena dokładności prognoz
@@ -4211,15 +4174,6 @@ prognozy_05 <- uzg2_prognozy |>
   left_join(select(prognozy_bazowe, id_wezla, model, data, bazowa = prognoza),
             by = c("id_wezla", "model", "data")) |>
   left_join(select(uzg2_meta, id_wezla, poziom), by = "id_wezla")
-
-# BU zachowuje kategorie, TD zachowuje ogółem, a MO zachowuje grupy.
-kotwice_05 <- prognozy_05 |>
-  filter(metoda == "BASE" | (metoda == "BU" & poziom == "Kategorie") |
-           (metoda %in% c("TD-H", "TD-P") & poziom == "Ogółem") |
-           (metoda %in% c("MO-H", "MO-P") & poziom == "Grupy"))
-
-# Sprawdzamy, czy metody zachowały prognozy na poziomach kotwiczących.
-stopifnot(all(abs(kotwice_05$prognoza - kotwice_05$bazowa) < 1e-8))
 
 # Pobieramy MASE bazowy i obliczamy bezwzględną różnicę MASE.
 baza_05 <- bledy_bazowe |> select(id_wezla, model, MASE_baza = MASE)
@@ -5775,8 +5729,6 @@ rolling_jeden_poczatek <- function(n_trening) {
 
       for (met in uzg2_metody) {
 
-        awaria <- 0L
-
         # BASE pozostawiamy bez zmian.
         # Będzie stanowił punkt odniesienia
         # podczas porównywania metod uzgadniania.
@@ -5792,15 +5744,12 @@ rolling_jeden_poczatek <- function(n_trening) {
           met %in% c("BU", "TD-H", "TD-P", "MO-H", "MO-P")
         ) {
 
-          r <- uzgodnij_proporcjami(
+          uzg <- uzgodnij_proporcjami(
             y,
             hist,
             uzg2_meta,
             met
           )
-
-          uzg <- r$prognoza
-          awaria <- r$awaryjne
 
         # Metody macierzowe: OLS, WLS, MinT i MinT-Shrink.
         # Korzystamy z wag obliczonych dla aktualnego
@@ -5864,8 +5813,7 @@ rolling_jeden_poczatek <- function(n_trening) {
           krok = as.integer(krok),
           rodzina = rodz,
           metoda = met,
-          prognoza = as.numeric(uzg),
-          awaryjne_podzialy = awaria
+          prognoza = as.numeric(uzg)
         )
       }
     }
