@@ -6967,8 +6967,6 @@ ro_bc_wykres <- ro_bc |>
   )
 
 # Przygotowujemy etykiety zawierające procentową zmianę MASE
-# oraz liczbę iteracji, w których wybraliśmy transformację
-# Boxa-Coxa, w stosunku do wszystkich iteracji.
 
 ro_bc_wykres <- ro_bc_wykres |>
   dplyr::mutate(
@@ -6982,8 +6980,7 @@ ro_bc_wykres <- ro_bc_wykres |>
     )
   )
 
-# Tworzymy mapę cieplną przedstawiającą wpływ transformacji
-# na dokładność modeli ETS i ARIMA dla każdego szeregu.
+# Tworzymy mapę cieplną
 
 g <- ggplot2::ggplot(
   ro_bc_wykres,
@@ -7002,8 +6999,6 @@ g <- ggplot2::ggplot(
 
   # Wewnątrz komórek umieszczamy wartości procentowe
   # oraz informacje o liczbie wyborów transformacji.
-  # Kolor tekstu dobieramy do koloru tła komórki,
-  # aby etykiety pozostały czytelne.
 
   ggplot2::geom_text(
     ggplot2::aes(
@@ -7041,10 +7036,7 @@ g <- ggplot2::ggplot(
     legend.position = "bottom"
   )
 
-# Wyświetlamy gotowy wykres w raporcie.
-# Wyniki dotyczą wewnętrznych okresów oceny transformacji
-# w poszczególnych iteracjach walidacji kroczącej.
-
+# Wyświetlamy wykres
 renderuj_rysunki_pracy(
   wykresy = list(g),
   podpis = "Box-Cox: zmiana MASE na wewnętrznych oknach 12-miesięcznych",
@@ -7076,9 +7068,6 @@ Zmianę obliczamy jako $100\%\cdot(E_{\mathrm{metoda}}/E_{\mathrm{BASE}}-1)$ dla
 ```{r rolling-uzgadnianie-ets, results='asis'}
 
 # Porównujemy skuteczność metod uzgadniania dla modeli ETS
-# w walidacji kroczącej przy horyzoncie 12 miesięcy.
-# Przedstawiamy wartości MASE i RMSSE oraz ich procentowe
-# zmiany względem prognoz bazowych (BASE).
 
 rolling_tabela_uzgodnien(
   dane = ro_12,
@@ -7092,9 +7081,6 @@ Dla ETS metody BU, TD-P, WLS i MinT-Shrink obniżają obie miary błędu. Najwi�
 ```{r rolling-uzgadnianie-arima, results='asis'}
 
 # Porównujemy skuteczność metod uzgadniania dla modeli ARIMA
-# w walidacji kroczącej przy horyzoncie 12 miesięcy.
-# Przedstawiamy wartości MASE i RMSSE oraz ich procentowe
-# zmiany względem prognoz bazowych (BASE).
 
 rolling_tabela_uzgodnien(
   dane = ro_12,
@@ -7108,9 +7094,6 @@ W przypadku modelu ARIMA spadek MASE uzyskano jedynie dla metod WLS oraz MinT-Sh
 ```{r rolling-uzgadnianie-mix, results='asis'}
 
 # Porównujemy skuteczność metod uzgadniania dla zestawu MIX
-# w walidacji kroczącej przy horyzoncie 12 miesięcy.
-# Przedstawiamy wartości MASE i RMSSE oraz ich procentowe
-# zmiany względem prognoz bazowych (BASE).
 
 rolling_tabela_uzgodnien(
   dane = ro_12,
@@ -7243,8 +7226,6 @@ Mapa przedstawia procentową zmianę średniego MASE względem BASE dla tego sam
 # ============================================================
 
 # Wybieramy wyniki analizowanych rodzin modeli.
-# Pomijamy BASE, ponieważ interesują nas zmiany błędów
-# wynikające z zastosowania metod uzgadniania.
 
 ro_poz_dlugie <- ro_poziomy |>
   dplyr::filter(
@@ -7281,9 +7262,7 @@ ro_poz_dlugie <- ro_poz_dlugie |>
     values_to = "zmiana"
   )
 
-# Skracamy nazwy metryk i przygotowujemy etykiety procentowe.
-# Zmiany mniejsze niż 0,05 punktu procentowego co do modułu
-# zapisujemy na etykietach jako zero.
+# Formatowanie nazw
 
 ro_poz_dlugie <- ro_poz_dlugie |>
   dplyr::mutate(
@@ -7319,8 +7298,6 @@ ro_limit_mapy <- ceiling(ro_max_zmiana / 10) * 10
 # ============================================================
 
 # Funkcja przedstawia procentowe zmiany błędu
-# po uzgodnieniu na poszczególnych poziomach hierarchii.
-# Za pomocą argumentu wybrana_miara wybieramy MASE lub RMSSE.
 
 ro_mapa_poziomow <- function(wybrana_miara) {
 
@@ -7350,8 +7327,6 @@ ro_mapa_poziomow <- function(wybrana_miara) {
     ) +
 
     # W każdej komórce umieszczamy procentową zmianę błędu.
-    # Kolor tekstu dobieramy do koloru tła,
-    # aby zachować czytelność etykiet.
 
     ggplot2::geom_text(
       ggplot2::aes(
@@ -7368,11 +7343,6 @@ ro_mapa_poziomow <- function(wybrana_miara) {
       . ~ rodzina
     ) +
 
-    # Ustalamy znaczenie kolorów:
-    # zielony  - zmniejszenie błędu,
-    # biały    - brak zmiany,
-    # czerwony - zwiększenie błędu.
-    #
     # Wszystkie panele korzystają z tej samej skali kolorów.
 
     ggplot2::scale_fill_gradient2(
@@ -7440,9 +7410,6 @@ ro_mapa_poziomow <- function(wybrana_miara) {
 
 # Przedstawiamy procentowe zmiany MASE po uzgodnieniu
 # dla trzech poziomów hierarchii i horyzontu 12 miesięcy.
-#
-# Punktem odniesienia są prognozy BASE tego samego
-# modelu i poziomu hierarchii.
 
 renderuj_rysunki_pracy(
   wykresy = list(
@@ -7502,8 +7469,6 @@ ro_por <- dplyr::bind_rows(
 )
 
 # Wybieramy analizowane rodziny modeli: ETS, ARIMA i MIX.
-# Pomijamy BASE, ponieważ porównujemy wyłącznie
-# metody uzgadniania prognoz.
 
 ro_por <- ro_por |>
   dplyr::filter(
@@ -7544,10 +7509,7 @@ ro_lista_metod <- paste(
   collapse = ", "
 )
 
-# Wyświetlamy tabelę porównującą najlepsze metody
-# uzgadniania w obu eksperymentach.
-# Zmiany procentowe podajemy względem prognoz BASE
-# z dokładnością do dwóch miejsc po przecinku.
+# Wyświetlamy tabelę
 
 tabela_praca(
   dane = ro_por,
@@ -7614,9 +7576,7 @@ rankingi_uzgodnione_koncowe <- rankingi_koncowe |>
 # ============================================================
 
 # Wybieramy wyniki walidacji kroczącej dla analizowanych
-# rodzin modeli: ETS, ARIMA i MIX.
-# Pomijamy prognozy bazowe, ponieważ interesują nas
-# wyłącznie metody uzgadniania.
+# rodzin modeli: ETS, ARIMA i MIX..
 
 liderzy_horyzontow_koncowi <- ro_zmiany |>
   dplyr::filter(
