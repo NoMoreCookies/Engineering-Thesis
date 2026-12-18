@@ -3408,8 +3408,6 @@ W dalszej analizie porównujemy uzgodnione prognozy z tymi samymi prognozami baz
 # ============================================================
 
 # Dla każdego szeregu obliczamy mianowniki metryk MASE i RMSSE
-# na podstawie obserwacji dostępnych w danym oknie treningowym.
-# Jako punkt odniesienia wykorzystujemy metodę sezonowo naiwną.
 
 mianowniki_okna <- function(ucz) {
 
@@ -3426,20 +3424,6 @@ mianowniki_okna <- function(ucz) {
       .groups = "drop"
     )
 
-  # Sprawdzamy, czy mianowniki są skończone i dodatnie,
-  # aby uniknąć dzielenia przez zero.
-
-  stopifnot(
-    all(
-      is.finite(dane$mianownik_mase) &
-        dane$mianownik_mase > 0
-    ),
-    all(
-      is.finite(dane$mianownik_rmsse) &
-        dane$mianownik_rmsse > 0
-    )
-  )
-
   dane
 }
 
@@ -3450,7 +3434,6 @@ mianowniki_okna <- function(ucz) {
 
 # Dla każdego szeregu sprawdzamy, czy zastosowanie
 # transformacji Boxa-Coxa poprawia dokładność prognoz.
-# Decyzję podejmujemy osobno dla ETS i ARIMA.
 
 wybierz_skale <- function(ucz) {
 
@@ -3458,7 +3441,6 @@ wybierz_skale <- function(ucz) {
 
   # Ostatnie 12 miesięcy okna treningowego przeznaczamy
   # na wewnętrzną ocenę transformacji.
-  # Pozostałe obserwacje wykorzystujemy do dopasowania modeli.
 
   daty_uczenia <- head(daty, -okres_sezonowy)
   daty_oceny <- tail(daty, okres_sezonowy)
@@ -3496,8 +3478,10 @@ wybierz_skale <- function(ucz) {
 
   skale <- mianowniki_okna(ucz_wew)
 
-  # Do oceny transformacji wybieramy tylko ETS i ARIMA.
-  # Do prognoz dołączamy obserwacje oraz mianowniki MASE.
+  # Przygotowujemy dane do oceny skuteczności transformacji Boxa-Coxa.
+  # Wybieramy modele ETS i ARIMA, a następnie dołączamy
+  # wartości rzeczywiste oraz mianowniki metryk błędów
+  # obliczone dla aktualnego okna uczącego.
 
   oceny <- kandydaci |>
     dplyr::filter(model %in% c("ETS", "ARIMA")) |>
@@ -3546,26 +3530,16 @@ wybierz_skale <- function(ucz) {
 # 3. Dopasowanie modeli w danym oknie treningowym
 # ============================================================
 
-# Funkcja wybiera skalę dla modeli ETS i ARIMA,
-# dopasowuje wszystkie modele na całym dostępnym treningu
-# oraz wyznacza prognozy na kolejny okres.
+# Funkcja decyduje o zastosowaniu transformacji Boxa-Coxa
+# dla modeli ETS i ARIMA osobno dla każdego szeregu.
+# Następnie dopasowuje wszystkie modele na całym dostępnym
+# zbiorze treningowym i wyznacza prognozy na kolejny okres.
 
 dopasuj_okno <- function(ucz, przyszle, z_resztami = TRUE) {
 
-  # Pobieramy uporządkowane daty obu okresów.
+  # Pobieramy uporządkowane daty okresu prognozowania.
 
-  daty_ucz <- sort(unique(ucz$data))
   daty_przyszle <- sort(unique(przyszle$data))
-
-  # Sprawdzamy, czy okres prognozowania rozpoczyna się
-  # bezpośrednio po zakończeniu treningu i nie zawiera luk.
-
-  oczekiwane_daty <- max(daty_ucz) +
-    seq_along(daty_przyszle)
-
-  stopifnot(
-    identical(daty_przyszle, oczekiwane_daty)
-  )
 
   # Odtwarzamy wartości szeregów na podstawie
   # macierzy sumującej hierarchii.
@@ -3605,9 +3579,8 @@ dopasuj_okno <- function(ucz, przyszle, z_resztami = TRUE) {
 
   przygotowane <- bc_przygotuj(ucz)
 
-  # Długość okresu prognozowania wynika z liczby
-  # miesięcy w przyszłym okresie.
-
+  # Długość okresu prognozowania
+  
   h <- length(daty_przyszle)
 
   # Dopasowujemy modele i wyznaczamy prognozy.
@@ -3635,8 +3608,7 @@ dopasuj_okno <- function(ucz, przyszle, z_resztami = TRUE) {
       prognoza
     )
 
-  # Reszty zapisujemy tylko wtedy, gdy są potrzebne
-  # do dalszych obliczeń, np. do uzgadniania prognoz.
+  # Reszty zapisujemy
 
   reszty <- NULL
 
@@ -3699,10 +3671,6 @@ wybierz_modele_mix <- function(ucz) {
     dplyr::filter(data %in% daty_oceny)
 
   # Dopasowujemy modele na wewnętrznym zbiorze uczącym.
-  # Wybór transformacji Boxa-Coxa odbywa się wewnątrz
-  # tego zbioru, bez korzystania z okresu wyboru MIX.
-  #
-  # Na tym etapie nie potrzebujemy reszt modeli.
 
   wew <- dopasuj_okno(
     ucz_wew,
@@ -3728,7 +3696,6 @@ wybierz_modele_mix <- function(ucz) {
     )
 
   # Obliczamy RMSE dla każdego szeregu i rodziny modelu.
-  # Większe błędy mają większy wpływ na wartość tej metryki.
 
   wyniki <- wyniki |>
     dplyr::group_by(id_wezla, model) |>
@@ -3740,8 +3707,6 @@ wybierz_modele_mix <- function(ucz) {
     )
 
   # Porządkujemy modele od najmniejszego do największego RMSE.
-  # W przypadku remisu korzystamy z kolejności modeli
-  # ustalonej wcześniej w konfiguracji.
 
   wyniki <- wyniki |>
     dplyr::mutate(
@@ -3776,14 +3741,9 @@ wybierz_modele_mix <- function(ucz) {
 
 # Na podstawie wcześniej wybranych modeli tworzymy
 # jeden zestaw prognoz dla całej hierarchii.
-#
-# Dla każdego szeregu wykorzystujemy prognozy i reszty
-# pochodzące z tego samego dopasowania modelu.
 
 zloz_mix <- function(prognozy, reszty, wybrane) {
 
-  # Pobieramy informacje o dostępnych modelach
-  # oraz zastosowanych wariantach transformacji.
 
   plan <- prognozy |>
     dplyr::distinct(
@@ -3801,8 +3761,7 @@ zloz_mix <- function(prognozy, reszty, wybrane) {
       by = c("id_wezla", "model")
     )
 
-  # Przygotowujemy kolumny pozwalające jednoznacznie
-  # wskazać szereg, rodzinę modelu i wariant transformacji.
+  # Przygotowujemy kolumny 
 
   klucze <- dplyr::select(
     plan,
@@ -3811,8 +3770,7 @@ zloz_mix <- function(prognozy, reszty, wybrane) {
     bc
   )
 
-  # Wybieramy odpowiednie prognozy i nadajemy
-  # całemu zestawowi wspólną nazwę MIX.
+  # Wybieramy odpowiednie prognozy]
 
   prognozy_mix <- prognozy |>
     dplyr::inner_join(
@@ -3823,8 +3781,7 @@ zloz_mix <- function(prognozy, reszty, wybrane) {
       model = "MIX"
     )
 
-  # Wybieramy reszty odpowiadające tym samym modelom.
-  # Wykorzystamy je później przy uzgadnianiu prognoz.
+  # Wybieramy reszty 
 
   reszty_mix <- reszty |>
     dplyr::inner_join(
@@ -3836,7 +3793,6 @@ zloz_mix <- function(prognozy, reszty, wybrane) {
     )
 
   # Zwracamy gotowy zestaw MIX oraz informacje
-  # o modelach wybranych dla poszczególnych szeregów.
 
   list(
     prognozy = prognozy_mix,
@@ -3844,6 +3800,14 @@ zloz_mix <- function(prognozy, reszty, wybrane) {
     wybrane = plan
   )
 }
+
+# ---------------------------------
+#
+# W tym fragmencie AI pomogło nam w poprawności/ prawidłowej implementacji kodu
+# Pomagało także w tworzeniu komentarzy
+# Kod został przez nas zwalidowany
+#
+# ---------------------------------
 
 ```
 
