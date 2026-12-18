@@ -3250,10 +3250,7 @@ mase_04 <- mase_04 |>
 # 3. Wyświetlenie tabeli w raporcie
 # ============================================================
 
-# Wyświetlamy wyniki z dokładnością do trzech miejsc
-# po przecinku.
-# W każdym wierszu pogrubiamy najniższą wartość MASE,
-# aby łatwiej wskazać najlepszy model.
+# Wyświetlamy wyniki
 
 tabela_praca(
   dane = mase_04,
@@ -3302,9 +3299,9 @@ ids_04 <- c(
 # 2. Przygotowanie danych do wykresu
 # ============================================================
 
-# Zostawiamy prognozy dla wybranych szeregów.
-# Ustalamy kolejność modeli w legendzie oraz kolejność
-# szeregów na wykresie.
+# Przygotowujemy dane do wizualizacji prognoz bazowych.
+# Wybieramy interesujące nas szeregi, przekształcamy daty
+# oraz ustalamy kolejność modeli w legendzie
 
 d_04 <- ocena_prognoz_bazowych |>
   filter(id_wezla %in% ids_04) |>
@@ -3317,9 +3314,7 @@ d_04 <- ocena_prognoz_bazowych |>
     )
   )
 
-# Pobieramy rzeczywiste obserwacje bez powtórzeń.
-# Dzięki temu dla każdego szeregu i miesiąca rysujemy
-# tylko jeden punkt, niezależnie od liczby modeli.
+# Pobieramy rzeczywiste obserwacje
 
 obserwacje_04 <- d_04 |>
   distinct(wezel, miesiac, rzeczywiste)
@@ -3362,9 +3357,9 @@ ggplot(d_04, aes(x = miesiac)) +
     ncol = 2
   ) +
 
-  # Korzystamy z kolorów i typów linii ustalonych
-  # wcześniej w konfiguracji projektu.
 
+  # Aspekty wizualne
+  
   scale_colour_manual(
     values = wyglad$kolory$modele
   ) +
@@ -3393,13 +3388,18 @@ ggplot(d_04, aes(x = miesiac)) +
 
   motyw_szeregow
 
+# ---------------------------------
+#
+# W tym fragmencie AI pomogło nam w poprawności/ prawidłowej implementacji kodu
+# Pomagało także w tworzeniu komentarzy
+# Kod został przez nas zwalidowany
+#
+# ---------------------------------
+
+
 ```
 
 W dalszej analizie porównujemy uzgodnione prognozy z tymi samymi prognozami bazowymi.
-
-
-<!-- Uzgadniamy prognozy. -->
-
 
 ```{r funkcje-wyboru-mix, include=FALSE}
 
@@ -6187,7 +6187,6 @@ rolling_podsumowanie <- rolling_miary_wezel |>
   )
 
 ```
-
 
 ```{r funkcje-prezentacji-rolling-origin, include=FALSE}
 
