@@ -1328,6 +1328,7 @@ srodek <- mean(grupy_schemat$y)
 # Do danych historycznych dodajemy informacje o poziomach
 # hierarchii oraz etykiety potrzebne do tworzenia wykresów.
 
+historia <- z_panelami(dane_ts)
 
 # Do analizy sezonowości wykorzystujemy wyłącznie pełne
 # lata ze zbioru treningowego.
@@ -4265,8 +4266,6 @@ zmodyfikowane_05 <- porownania_05 |>
 # ============================================================
 
 # Funkcja tworzy tabelę przedstawiającą zmianę MASE
-# po zastosowaniu wybranej metody uzgadniania.
-# Pogrubiamy przypadki, w których dokładność się poprawiła.
 
 tabela_zmian_05 <- function(
     dane,
@@ -4275,9 +4274,7 @@ tabela_zmian_05 <- function(
     pierwsza_kolumna
 ) {
 
-  # Przygotowujemy tabelę, w której każdy model
-  # znajduje się w osobnej kolumnie.
-  # Brakujące wyniki pozostawiamy jako puste komórki.
+  # Przygotowujemy tabelę
 
   tab <- dane |>
     select(Etykieta, model, wynik) |>
@@ -4313,8 +4310,6 @@ tabela_zmian_05 <- function(
   )
 
   # Przechodzimy przez kolumny odpowiadające modelom.
-  # Pomijamy pierwszą kolumnę, która zawiera nazwy szeregów.
-  # Pogrubiamy wartości tylko tam, gdzie nastąpiła poprawa.
 
   for (j in seq_along(tab)[-1]) {
 
@@ -4614,9 +4609,6 @@ zmienione_zestawy_05 <- srednie_05 |>
   )
 
 # Wybieramy najlepszą kombinację modelu i metody
-# według średniego MASE po wszystkich węzłach.
-# Pomijamy BASE, ponieważ nie jest metodą uzgadniania.
-
 naj_wezly_05 <- srednie_05 |>
   filter(metoda != "BASE") |>
   slice_min(MASE_wezly)
@@ -4635,10 +4627,6 @@ nazwy_metod_05 <- c(
   "MinT-Shrink" = "MinT Shrink"
 )
 
-# Jeżeli metoda ma określoną nazwę do raportu,
-# wykorzystujemy ją. W przeciwnym przypadku
-# pozostawiamy oryginalną nazwę metody.
-
 nazwa_metody_05 <- function(metody) {
 
   nazwy <- unname(nazwy_metod_05[metody])
@@ -4646,9 +4634,7 @@ nazwa_metody_05 <- function(metody) {
   coalesce(nazwy, metody)
 }
 
-# Łączymy nazwę modelu z nazwą metody uzgadniania.
-# Jeżeli kilka kombinacji uzyskało najlepszy wynik,
-# oddzielamy ich nazwy słowem "oraz".
+# Łączymy nazwę modelu z nazwą metody uzgadniania..
 
 nazwy_05 <- function(x) {
 
@@ -4696,7 +4682,6 @@ BU sumuje prognozy kategorii do prognoz grup, a następnie do dochodów ogółem
 
 # Porównujemy wartości MASE przed uzgodnieniem metodą
 # Bottom-Up (BU) i po nim.
-# Pogrubiamy wyniki, dla których uzgadnianie zmniejszyło błąd.
 
 wyniki_metody_05(
   wariant = "BU"
@@ -4712,8 +4697,6 @@ Dla ETS w Grupie 1 MASE spada z 0,623 do 0,608. Największa strata występuje w 
 
 # Przedstawiamy miesięczne zmiany błędów po zastosowaniu
 # metody Bottom-Up (BU).
-# Wybieramy przypadki największej poprawy i największego
-# pogorszenia MASE względem prognoz bazowych.
 
 wykres_zmian_bledu_05(
   wariant = "BU"
@@ -4735,7 +4718,6 @@ Na obu etapach udział składnika oblicza się jako jego sumę wpływów podziel
 
 # Porównujemy wartości MASE przed uzgodnieniem metodą
 # Top-Down z udziałami historycznymi (TD-H) i po nim.
-# Pogrubiamy wyniki, dla których uzgadnianie zmniejszyło błąd.
 
 wyniki_metody_05(
   wariant = "TD-H"
@@ -4751,8 +4733,6 @@ W ARIMA MASE dla ceł spada z 12,789 do 6,736, ale dla ubezpieczeń i emerytur r
 
 # Przedstawiamy miesięczne zmiany błędów po zastosowaniu
 # metody Top-Down z udziałami historycznymi (TD-H).
-# Wybieramy przypadki największej poprawy i największego
-# pogorszenia MASE względem prognoz bazowych.
 
 wykres_zmian_bledu_05(
   wariant = "TD-H"
@@ -4772,7 +4752,6 @@ TD-P również rozpoczyna od dochodów ogółem. Rozdziela je między grupy wed�
 
 # Porównujemy wartości MASE przed uzgodnieniem metodą
 # Top-Down z udziałami prognozowanymi (TD-P) i po nim.
-# Pogrubiamy wyniki, dla których uzgadnianie zmniejszyło błąd.
 
 wyniki_metody_05(
   wariant = "TD-P"
@@ -4788,8 +4767,6 @@ Dla ARIMA prognoza ogółem zachowuje MASE 0,472, a średni MASE spada zarówno 
 
 # Przedstawiamy miesięczne zmiany błędów po zastosowaniu
 # metody Top-Down z udziałami prognozowanymi (TD-P).
-# Wybieramy przypadki największej poprawy i największego
-# pogorszenia MASE względem prognoz bazowych.
 
 wykres_zmian_bledu_05(
   wariant = "TD-P"
@@ -4809,7 +4786,6 @@ MO-H zaczyna od obu prognoz grup. Sumuje je, aby uzyskać prognozę ogółem, a 
 
 # Porównujemy wartości MASE przed uzgodnieniem metodą
 # Middle-Out z udziałami historycznymi (MO-H) i po nim.
-# Pogrubiamy wyniki, dla których uzgadnianie zmniejszyło błąd.
 
 wyniki_metody_05(
   wariant = "MO-H"
@@ -4825,8 +4801,6 @@ Dla ARIMA największy spadek błędu ponownie dotyczy ceł. Jednocześnie dla ET
 
 # Przedstawiamy miesięczne zmiany błędów po zastosowaniu
 # metody Middle-Out z udziałami historycznymi (MO-H).
-# Wybieramy przypadki największej poprawy i największego
-# pogorszenia MASE względem prognoz bazowych.
 
 wykres_zmian_bledu_05(
   wariant = "MO-H"
@@ -4846,7 +4820,6 @@ MO-P zachowuje prognozy grup i wyznacza ogółem jako ich sumę, tak samo jak MO
 
 # Porównujemy wartości MASE przed uzgodnieniem metodą
 # Middle-Out z udziałami prognozowanymi (MO-P) i po nim.
-# Pogrubiamy wyniki, dla których uzgadnianie zmniejszyło błąd.
 
 wyniki_metody_05(
   wariant = "MO-P"
@@ -4862,8 +4835,7 @@ wyniki_metody_05(
 
 # Przedstawiamy miesięczne zmiany błędów po zastosowaniu
 # metody Middle-Out z udziałami prognozowanymi (MO-P).
-# Wybieramy przypadki największej poprawy i największego
-# pogorszenia MASE względem prognoz bazowych.
+
 
 wykres_zmian_bledu_05(
   wariant = "MO-P"
@@ -4887,7 +4859,7 @@ OLS może więc przenosić dużą korektę kwotową z agregatu do kategorii o zn
 
 # Porównujemy wartości MASE przed uzgodnieniem metodą
 # Ordinary Least Squares (OLS) i po nim.
-# Pogrubiamy wyniki, dla których uzgadnianie zmniejszyło błąd.
+
 
 wyniki_metody_05(
   wariant = "OLS"
@@ -4903,8 +4875,6 @@ W ARIMA MASE dochodów ogółem spada z 0,472 do 0,470, lecz w podatkach od spad
 
 # Przedstawiamy miesięczne zmiany błędów po zastosowaniu
 # metody Ordinary Least Squares (OLS).
-# Wybieramy przypadki największej poprawy i największego
-# pogorszenia MASE względem prognoz bazowych.
 
 wykres_zmian_bledu_05(
   wariant = "OLS"
@@ -4925,7 +4895,6 @@ Macierz wag w tym wariancie jest diagonalna, więc nie uwzględnia zależności 
 
 # Porównujemy wartości MASE przed uzgodnieniem metodą
 # Weighted Least Squares (WLS) i po nim.
-# Pogrubiamy wyniki, dla których uzgadnianie zmniejszyło błąd.
 
 wyniki_metody_05(
   wariant = "WLS"
@@ -4941,8 +4910,6 @@ WLS poprawia najwięcej pojedynczych par szereg–model spośród badanych metod
 
 # Przedstawiamy miesięczne zmiany błędów po zastosowaniu
 # metody Weighted Least Squares (WLS).
-# Wybieramy przypadki największej poprawy i największego
-# pogorszenia MASE względem prognoz bazowych.
 
 wykres_zmian_bledu_05(
   wariant = "WLS"
@@ -4961,7 +4928,6 @@ MinT (*minimum trace*) minimalizuje sumę wariancji błędów uzgodnionych progn
 
 # Porównujemy wartości MASE przed uzgodnieniem metodą
 # Minimum Trace (MinT) i po nim.
-# Pogrubiamy wyniki, dla których uzgadnianie zmniejszyło błąd.
 
 wyniki_metody_05(
   wariant = "MinT"
@@ -4977,8 +4943,6 @@ Największa poprawa dotyczy pozostałych dochodów w ARIMA (0,740 → 0,558). W 
 
 # Przedstawiamy miesięczne zmiany błędów po zastosowaniu
 # metody Minimum Trace (MinT).
-# Wybieramy przypadki największej poprawy i największego
-# pogorszenia MASE względem prognoz bazowych.
 
 wykres_zmian_bledu_05(
   wariant = "MinT"
@@ -4998,7 +4962,6 @@ Siłę kurczenia wyznaczono z danych treningowych. Wynosi ona `r liczba(wagi_rap
 
 # Porównujemy wartości MASE przed uzgodnieniem metodą
 # Minimum Trace ze shrinkage (MinT-Shrink) i po nim.
-# Pogrubiamy wyniki, dla których uzgadnianie zmniejszyło błąd.
 
 wyniki_metody_05(
   wariant = "MinT-Shrink"
@@ -5014,8 +4977,6 @@ W ARIMA średni MASE po węzłach wynosi 2,043, przy bazowym wyniku 2,004. Najwi
 
 # Przedstawiamy miesięczne zmiany błędów po zastosowaniu
 # metody Minimum Trace ze shrinkage (MinT-Shrink).
-# Wybieramy przypadki największej poprawy i największego
-# pogorszenia MASE względem prognoz bazowych.
 
 wykres_zmian_bledu_05(
   wariant = "MinT-Shrink"
@@ -5087,7 +5048,6 @@ snaive_tdh_05 <- srednie_05 |>
 
 # Łączymy średni MASE po węzłach oraz średni MASE
 # po poziomach hierarchii w jeden zapis.
-# Obie wartości oddzielamy znakiem "/".
 
 mase_para_05 <- function(x) {
 
