@@ -5954,9 +5954,6 @@ rolling_podsumowanie <- rolling_miary_wezel |>
 
 rolling_metody_raportu <- uzg2_metody
 
-# W raporcie stosujemy pełną nazwę modelu sezonowo naiwnego.
-# Nazwy pozostałych modeli pozostawiamy bez zmian.
-
 rolling_nazwa <- function(x) {
   ifelse(x == "SNaive", "Seasonal Naive", x)
 }
@@ -5967,8 +5964,7 @@ rolling_nazwa <- function(x) {
 
 rolling_zmiany <- function(dane, klucze) {
 
-  # Pobieramy wyniki prognoz bez uzgadniania.
-  # Będą one stanowiły punkt odniesienia.
+  # Pobieramy wyniki prognoz
 
   baza <- dane |>
     dplyr::filter(metoda == "BASE") |>
@@ -5988,8 +5984,6 @@ rolling_zmiany <- function(dane, klucze) {
   )
 
   # Obliczamy procentową zmianę obu metryk.
-  # Wartość ujemna oznacza poprawę dokładności,
-  # a dodatnia oznacza pogorszenie.
 
   wyniki |>
     dplyr::mutate(
@@ -6004,11 +5998,6 @@ rolling_zmiany <- function(dane, klucze) {
 # ============================================================
 
 # Funkcja oblicza średnie MASE i RMSSE
-# dla wybranych horyzontów prognozowania.
-#
-# Najpierw obliczamy metryki osobno dla każdego szeregu,
-# a następnie uśredniamy je po wszystkich szeregach
-# w danej grupie.
 
 rolling_agreguj_bledy <- function(
     bledy,
@@ -6017,7 +6006,6 @@ rolling_agreguj_bledy <- function(
 ) {
 
   # Przygotowujemy kolumny wykorzystywane do grupowania.
-  # Argument grupy pozwala uwzględnić dodatkowy podział danych.
 
   grupy_wezlow <- c(
     grupy,
@@ -6043,10 +6031,6 @@ rolling_agreguj_bledy <- function(
       dplyr::filter(krok <= H)
 
     # Obliczamy MASE i RMSSE osobno dla każdego szeregu,
-    # uwzględniając wszystkie dostępne błędy.
-    #
-    # Pierwiastek w RMSSE obliczamy przed uśrednieniem
-    # wyników po szeregach.
 
     miary_wezlow <- bledy_horyzontu |>
       dplyr::group_by(
@@ -6061,7 +6045,6 @@ rolling_agreguj_bledy <- function(
       )
 
     # Obliczamy średnie wartości metryk po szeregach.
-    # Każdy szereg w danej grupie ma taką samą wagę.
 
     podsumowanie <- miary_wezlow |>
       dplyr::group_by(
@@ -6091,9 +6074,7 @@ rolling_agreguj_bledy <- function(
 # 3. Wybór najlepszej metody
 # ============================================================
 
-# Funkcja wybiera metodę o najniższej wartości
-# wskazanej metryki w każdej grupie.
-# Domyślnie jako kryterium wykorzystujemy MASE.
+# Funkcja wybiera metodę o najniższej wartości MASE
 
 rolling_lider <- function(dane, grupy, miara = "MASE") {
 
@@ -6107,8 +6088,6 @@ rolling_lider <- function(dane, grupy, miara = "MASE") {
     ) |>
 
     # Porządkujemy wyniki od najmniejszego błędu.
-    # W przypadku remisu korzystamy z ustalonej
-    # wcześniej kolejności metod.
 
     dplyr::arrange(
       .data[[miara]],
@@ -6129,9 +6108,6 @@ rolling_lider <- function(dane, grupy, miara = "MASE") {
 
 # Funkcja tworzy tabelę porównującą skuteczność
 # metod uzgadniania dla wybranej rodziny modeli.
-#
-# Przedstawiamy wartości MASE i RMSSE oraz ich
-# procentowe zmiany względem prognoz bazowych.
 
 rolling_tabela_uzgodnien <- function(dane, rodzina) {
 
@@ -6142,12 +6118,6 @@ rolling_tabela_uzgodnien <- function(dane, rodzina) {
       .data$rodzina == .env$rodzina
     )
 
-  # Jeżeli nie ma wyników dla tej rodziny,
-  # kończymy działanie funkcji bez tworzenia tabeli.
-
-  if (nrow(d) == 0) {
-    return(invisible(NULL))
-  }
 
   # Porządkujemy metody i wybieramy kolumny,
   # które chcemy przedstawić w raporcie.
@@ -6190,7 +6160,6 @@ rolling_tabela_uzgodnien <- function(dane, rodzina) {
 
   # W kolumnach zawierających zmiany procentowe
   # zaznaczamy poprawę dokładności zielonym tłem.
-  # Pomijamy bardzo małe różnice numeryczne.
 
   for (j in 4:5) {
 
@@ -6492,7 +6461,10 @@ rolling_schemat <- function(
 
   g
 }
-
+# ----------------------------------------
+# Powyższy fragment został napisany przez narzędzia sztucznej inteligencji.
+# Mieliśmy wizję jako zespół jak ten wykres ma wyglądać i była ona w 100% zgodna z propozycją AI.
+# ----------------------------------------
 ```
 
 ```{r prezentacja-07-rolling-origin, include=FALSE}
