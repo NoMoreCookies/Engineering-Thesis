@@ -1811,6 +1811,28 @@ W pełnych latach zbioru treningowego wpływy z ceł stanowią niewielką częś
 minimum_boxcox <- 0.5
 
 
+# Wspólna macierz sumująca dla przygotowania danych i uzgadniania prognoz.
+# Wiersze zachowują kolejność meta, a kolumny kolejność kategorii w meta.
+macierz_sumujaca <- function(meta) {
+  dol <- which(meta$poziom == "Kategorie")
+
+  S <- matrix(
+    0, nrow(meta), length(dol),
+    dimnames = list(as.character(meta$id_wezla),
+                    as.character(meta$id_wezla[dol]))
+  )
+
+  S[which(meta$poziom == "Ogółem"), ] <- 1
+
+  for (j in seq_along(dol)) {
+    rodzic <- which(meta$poziom == "Grupy" &
+                    meta$grupa == meta$grupa[dol[j]])
+    S[c(dol[j], rodzic), j] <- 1
+  }
+
+  S
+}
+
 # Funkcja odtwarza wartości szeregów na wszystkich poziomach
 # hierarchii na podstawie danych z najniższego poziomu.
 
@@ -1855,22 +1877,14 @@ bc_dane_treningowe <- function(proba) {
     match(kody_kategorii, mapa$kod),
   ]
 
-  # Budujemy macierz sumującą S.
-
-  S <- rbind(
-    rep(1, ncol(dol)),
-    kat$grupa == "Grupa 1",
-    kat$grupa == "Grupa 2",
-    diag(ncol(dol))
+  # Zachowujemy dotychczasową kolejność kategorii w kolumnach dol.
+  nazwy_wezlow <- c(
+    params$etykieta_sumy, "Grupa 1", "Grupa 2", kat$kategoria
   )
+  meta <- wezly[match(nazwy_wezlow, wezly$wezel), ]
 
-  # Macierz agregująca
-  rownames(S) <- c(
-    params$etykieta_sumy,
-    "Grupa 1",
-    "Grupa 2",
-    kat$kategoria
-  )
+  S <- macierz_sumujaca(meta)
+  dimnames(S) <- list(nazwy_wezlow, NULL)
 
   # Za pomocą macierzy S odtwarzamy wszystkie szeregi hierarchii.
 
@@ -2219,6 +2233,7 @@ bc_prognozuj <- function(
           # Po odwróceniu transformacji odejmujemy wcześniejsze przesunięcie
           #
           # https://pkg.robjhyndman.com/forecast/reference/BoxCox.html
+          
           dopasowane <- forecast::InvBoxCox(
             dopasowane,
             lambda,
@@ -3812,23 +3827,27 @@ zloz_mix <- function(prognozy, reszty, wybrane) {
 ```
 
 ```{r obliczenia-05-uzgadnianie, include=FALSE}
+
 # ============================================================
 # 1. Konfiguracja uzgadniania i macierz sumująca
 # ============================================================
 
 # Ustalamy metody uzgadniania oraz rodziny modeli do porównania.
 # BASE oznacza prognozy przed uzgodnieniem.
+
 uzg2_metody <- c(
   "BASE", "BU", "TD-H", "TD-P", "MO-H", "MO-P",
   "OLS", "WLS", "MinT", "MinT-Shrink"
 )
+
 uzg2_rodziny <- c("Naive", "SNaive", "ETS", "ARIMA", "ETS_BC", "ARIMA_BC", "MIX")
 
-# Ustalamy tolerancję względną do kontroli spójności hierarchii.
+# Ustalamy tolerancję do kontroli spójności hierarchii.
 uzg2_tol <- 1e-7
 
 # Porządkujemy węzły od najwyższego do najniższego poziomu.
 # Tej samej kolejności użyjemy w macierzach i wektorach prognoz.
+
 uzg2_meta <- wezly |>
   tibble::as_tibble() |>
   dplyr::transmute(
@@ -3838,33 +3857,6 @@ uzg2_meta <- wezly |>
   ) |>
   dplyr::arrange(match(poziom, c("Ogółem", "Grupy", "Kategorie")),
                  grupa, id_wezla)
-
-# Budujemy macierz S opisującą sposób sumowania kategorii.
-macierz_sumujaca <- function(meta) {
-
-  # Wyznaczamy indeksy kategorii na najniższym poziomie.
-  dol <- which(meta$poziom == "Kategorie")
-  gora <- which(meta$poziom == "Ogółem")
-  grupy <- which(meta$poziom == "Grupy")
-
-  # Tworzymy macierz zerową: wiersze odpowiadają wszystkim węzłom,
-  # a kolumny poszczególnym kategoriom.
-  S <- matrix(0, nrow(meta), length(dol),
-              dimnames = list(as.character(meta$id_wezla),
-                              as.character(meta$id_wezla[dol])))
-
-  # Dochody ogółem są sumą wszystkich kategorii.
-  S[gora, ] <- 1
-
-  # Dla każdej kategorii zaznaczamy jej własny wiersz i grupę.
-  for (j in seq_along(dol)) {
-    S[dol[j], j] <- 1
-    rodzic <- which(meta$poziom == "Grupy" & meta$grupa == meta$grupa[dol[j]])
-    S[rodzic, j] <- 1
-  }
-
-  S
-}
 
 # Odtwarzamy hierarchię z dolnego poziomu i mierzymy
 # największą bezwzględną różnicę względem podanego wektora.
@@ -3971,7 +3963,7 @@ macierze_wag <- function(E, S) {
   W_shrink <- corpcor::cov.shrink(E, lambda.var = 0, verbose = FALSE)
 
   # Zbieramy macierze dla wszystkich metod macierzowych.
-  # OLS nadaje jednakową wagę, WLS używa średnich kwadratów reszt.
+  
   W <- list(
     OLS = diag(nrow(S)),
     `WLS` = diag(wariancje_wls),
