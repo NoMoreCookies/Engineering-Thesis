@@ -207,11 +207,15 @@ kolor_etykiety <- function(tlo) {
 
 
 # Zamieniamy liczbę na napis z polskim przecinkiem dziesiętnym.
-liczba <- function(x, digits = wyglad$tabela$miejsca_dziesietne) {
+liczba <- function(
+  x,
+  digits = wyglad$tabela$miejsca_dziesietne,
+  separator_tysiecy = " "
+) {
   formatC(
     x, format = "f", digits = digits,
     decimal.mark = wyglad$tabela$przecinek,
-    big.mark = " "
+    big.mark = separator_tysiecy
   )
 }
 
@@ -3100,23 +3104,7 @@ srednie_bazowe <- bledy_bazowe |>
 ```{r prezentacja-04-prognozy-bazowe, include=FALSE}
 
 # ============================================================
-# 1. Formatowanie wyników
-# ============================================================
-
-# Zapisujemy wartości metryk
-
-fmt04 <- function(x) {
-  formatC(
-    x,
-    digits = 3,
-    format = "f",
-    decimal.mark = ","
-  )
-}
-
-
-# ============================================================
-# 2. Najlepsze modele dla poszczególnych szeregów
+# 1. Najlepsze modele dla poszczególnych szeregów
 # ============================================================
 
 # Dla każdego szeregu znajdujemy modele, które uzyskały
@@ -3150,7 +3138,7 @@ ogolem_04 <- zwyciezcy_04 |>
 
 
 # ============================================================
-# 3. Porównanie średnich wyników modeli
+# 2. Porównanie średnich wyników modeli
 # ============================================================
 
 # Wybieramy model o najniższym średnim MASE
@@ -3167,7 +3155,7 @@ naj_poziomy_04 <- srednie_bazowe |>
 
 
 # ============================================================
-# 4. Liczba zwycięstw i najtrudniejszy szereg
+# 3. Liczba zwycięstw i najtrudniejszy szereg
 # ============================================================
 
 # Dla każdego szeregu wybieramy modele z najniższym MASE.
@@ -3304,9 +3292,9 @@ Druga średnia nadaje po jednej trzeciej wagi ogółem, grupom i kategoriom. Wew
 
 ## Wnioski
 
-- **Dochody ogółem.** Najniższy MASE osiąga `r ogolem_04$model` (`r fmt04(ogolem_04$MASE)`). Ten wynik dotyczy samej prognozy łącznych wpływów (tabela \ref{tab:tabela-mase-bazowy-04}).
-- **Dokładność w całej hierarchii.** Przy równych wagach węzłów najniższy MASE ma `r paste(naj_wezly_04$model, collapse = " / ")` (`r fmt04(min(naj_wezly_04$MASE_wezly))`), a przy równych wagach poziomów `r paste(naj_poziomy_04$model, collapse = " / ")` (`r fmt04(min(naj_poziomy_04$MASE_poziomy))`). Najczęściej wygrywa `r paste(naj_wezlow_04$model, collapse = " / ")`, osiągając najniższy MASE w `r max(naj_wezlow_04$liczba)` z 10 węzłów. Liczba wygranych i średni MASE opisują różne cechy modelu. Średnia uwzględnia też wielkość przewagi lub straty (tabela \ref{tab:tabela-mase-bazowy-04}).
-- **Najtrudniejszy szereg.** Nawet najlepszy wynik dla szeregu „`r naj_trudniejszy_04$wezel`” wynosi `r fmt04(naj_trudniejszy_04$MASE)`. Każda kategoria, w tym cła, odpowiada za 10% średniej po węzłach i około 4,8% średniej po poziomach (tabela \ref{tab:tabela-mase-bazowy-04}).
+- **Dochody ogółem.** Najniższy MASE osiąga `r ogolem_04$model` (`r liczba(ogolem_04$MASE, 3, separator_tysiecy = "")`). Ten wynik dotyczy samej prognozy łącznych wpływów (tabela \ref{tab:tabela-mase-bazowy-04}).
+- **Dokładność w całej hierarchii.** Przy równych wagach węzłów najniższy MASE ma `r paste(naj_wezly_04$model, collapse = " / ")` (`r liczba(min(naj_wezly_04$MASE_wezly), 3, separator_tysiecy = "")`), a przy równych wagach poziomów `r paste(naj_poziomy_04$model, collapse = " / ")` (`r liczba(min(naj_poziomy_04$MASE_poziomy), 3, separator_tysiecy = "")`). Najczęściej wygrywa `r paste(naj_wezlow_04$model, collapse = " / ")`, osiągając najniższy MASE w `r max(naj_wezlow_04$liczba)` z 10 węzłów. Liczba wygranych i średni MASE opisują różne cechy modelu. Średnia uwzględnia też wielkość przewagi lub straty (tabela \ref{tab:tabela-mase-bazowy-04}).
+- **Najtrudniejszy szereg.** Nawet najlepszy wynik dla szeregu „`r naj_trudniejszy_04$wezel`” wynosi `r liczba(naj_trudniejszy_04$MASE, 3, separator_tysiecy = "")`. Każda kategoria, w tym cła, odpowiada za 10% średniej po węzłach i około 4,8% średniej po poziomach (tabela \ref{tab:tabela-mase-bazowy-04}).
 
 ```{r wykres-bazowy-04, fig.cap="Prognozy bazowe na końcowym zbiorze walidacyjnym. Punkty oznaczają rzeczywiste wpływy.", fig.height=3.0}
 
@@ -4260,13 +4248,6 @@ poziomy_05 <- miary_05 |>
 # 1. Funkcje pomocnicze
 # ============================================================
 
-# Zapisujemy wartości metryk z dokładnością
-# do trzech miejsc po przecinku.
-
-fmt05 <- function(x) {
-  liczba(x, 3)
-}
-
 # Zostawiamy tylko te przypadki, w których uzgadnianie
 # rzeczywiście zmieniło prognozę bazową.
 
@@ -4363,9 +4344,9 @@ wyniki_metody_05 <- function(wariant) {
       Etykieta = wezel,
       model,
       wynik = paste(
-        fmt05(MASE_baza),
+        liczba(MASE_baza, 3),
         "→",
-        fmt05(MASE)
+        liczba(MASE, 3)
       ),
       poprawa = ocena == "Poprawa"
     )
@@ -5064,8 +5045,8 @@ snaive_tdh_05 <- srednie_05 |>
 
 mase_para_05 <- function(x) {
 
-  mase_wezly <- fmt05(x$MASE_wezly)
-  mase_poziomy <- fmt05(x$MASE_poziomy)
+  mase_wezly <- liczba(x$MASE_wezly, 3)
+  mase_poziomy <- liczba(x$MASE_poziomy, 3)
 
   paste(
     mase_wezly,
@@ -5097,8 +5078,8 @@ zmiana_poziomu_05 <- function(
 
   # Pobieramy wartości MASE przed uzgodnieniem i po nim.
 
-  mase_przed <- fmt05(d$MASE_baza)
-  mase_po <- fmt05(d$MASE)
+  mase_przed <- liczba(d$MASE_baza, 3)
+  mase_po <- liczba(d$MASE, 3)
 
   # Przygotowujemy zapis wykorzystywany w opisie wyników.
 
@@ -5151,7 +5132,7 @@ pogrub_minimum_05 <- function(x, uzgodnione) {
   # Zapisujemy wartości z dokładnością do trzech
   # miejsc po przecinku.
 
-  wynik <- fmt05(x)
+  wynik <- liczba(x, 3)
 
   # Znajdujemy najmniejszą wartość MASE spośród
   # wyników uzyskanych po uzgodnieniu.
@@ -5279,9 +5260,9 @@ tabela_raportu(
 
 ```
 
-**Najtrafniejsze prognozy spójne.** Po węzłach wygrywa `r nazwy_05(naj_wezly_05)` (`r fmt05(naj_wezly_05$MASE_wezly[1L])` wobec `r fmt05(naj_wezly_05$bazowa_wezly[1L])` przed uzgodnieniem), a po poziomach `r nazwy_05(naj_poziomy_05)` (`r fmt05(naj_poziomy_05$MASE_poziomy[1L])` wobec `r fmt05(naj_poziomy_05$bazowa_poziomy[1L])`) (tabela \ref{tab:tabela-srednich-mase-05}).
+**Najtrafniejsze prognozy spójne.** Po węzłach wygrywa `r nazwy_05(naj_wezly_05)` (`r liczba(naj_wezly_05$MASE_wezly[1L], 3)` wobec `r liczba(naj_wezly_05$bazowa_wezly[1L], 3)` przed uzgodnieniem), a po poziomach `r nazwy_05(naj_poziomy_05)` (`r liczba(naj_poziomy_05$MASE_poziomy[1L], 3)` wobec `r liczba(naj_poziomy_05$bazowa_poziomy[1L], 3)`) (tabela \ref{tab:tabela-srednich-mase-05}).
 
-**Różnice między modelami.** SNaive z MASE `r fmt05(snaive_baza_05$MASE_wezly)` po węzłach i `r fmt05(snaive_baza_05$MASE_poziomy)` po poziomach wyprzedza wszystkie kombinacje oparte na ARIMA i Naive w obu zestawieniach. Wynik ten odtwarza `r n_snaive_bez_zmian_05` metod, ponieważ prognoza bazowa SNaive już zachowuje sumy hierarchii. Stąd pogrubione remisy w tabeli \ref{tab:tabela-srednich-mase-05} i odpowiadające im puste komórki w tabeli \ref{tab:tabela-zmian-srednich-05}.
+**Różnice między modelami.** SNaive z MASE `r liczba(snaive_baza_05$MASE_wezly, 3)` po węzłach i `r liczba(snaive_baza_05$MASE_poziomy, 3)` po poziomach wyprzedza wszystkie kombinacje oparte na ARIMA i Naive w obu zestawieniach. Wynik ten odtwarza `r n_snaive_bez_zmian_05` metod, ponieważ prognoza bazowa SNaive już zachowuje sumy hierarchii. Stąd pogrubione remisy w tabeli \ref{tab:tabela-srednich-mase-05} i odpowiadające im puste komórki w tabeli \ref{tab:tabela-zmian-srednich-05}.
 
 **Metoda może odwrócić kolejność modeli.** Przed uzgodnieniem ETS ma niższe oba średnie błędy niż SNaive. Po TD-H kolejność się odwraca. ETS osiąga `r mase_para_05(ets_tdh_05)`, a SNaive `r mase_para_05(snaive_tdh_05)` (węzły / poziomy). W tabeli \ref{tab:tabela-zmian-srednich-05} widać, że TD-H podnosi błąd obu modeli, przy czym wzrost dla ETS jest większy w obu ocenach.
 
@@ -5315,8 +5296,8 @@ srednie_do_tabeli_05 <- srednie_do_tabeli_05 |>
     Etykieta = nazwa_metody_05(metoda),
     model,
     wynik = paste(
-      fmt05(zmiana_wezly),
-      fmt05(zmiana_poziomy),
+      liczba(zmiana_wezly, 3),
+      liczba(zmiana_poziomy, 3),
       sep = " / "
     ),
     poprawa = zmiana_wezly < -tolerancja_mase_05 &
@@ -6478,7 +6459,6 @@ rolling_schemat <- function(
 ro_H <- max(rolling_ustawienia$horyzonty)
 
 # Do szczegółowej analizy wybieramy modele ETS, ARIMA i MIX.
-# Uwzględniamy tylko rodziny dostępne w wynikach rolling origin.
 
 ro_rodziny <- intersect(
   c("ETS", "ARIMA", "MIX"),
@@ -6498,8 +6478,6 @@ ro_zmiany <- rolling_podsumowanie |>
   )
 
 # Obliczamy procentowe zmiany MASE i RMSSE względem BASE
-# osobno dla każdego horyzontu i rodziny modeli.
-
 ro_zmiany <- rolling_zmiany(
   dane = ro_zmiany,
   klucze = c("horyzont", "rodzina")
@@ -6522,8 +6500,6 @@ ro_baza <- ro_12 |>
   dplyr::arrange(MASE)
 
 # Obliczamy metryki osobno dla każdego okna treningowego.
-# Dzięki temu możemy sprawdzić, jak dokładność prognoz
-# zmieniała się w kolejnych iteracjach rolling origin.
 
 ro_okna <- rolling_agreguj_bledy(
   bledy = rolling_bledy,
@@ -6553,8 +6529,6 @@ ro_bc <- rolling_wybory_skali |>
 
 # Obliczamy procentową zmianę średniego MASE
 # po zastosowaniu transformacji.
-# Wartość ujemna oznacza zmniejszenie błędu,
-# a dodatnia oznacza jego wzrost.
 
 ro_bc <- ro_bc |>
   dplyr::mutate(
@@ -6575,8 +6549,6 @@ ro_bc <- ro_bc |>
 # ============================================================
 
 # Wybieramy wyniki dla najdłuższego horyzontu prognozy.
-# Obliczamy średnie MASE i RMSSE osobno dla każdego
-# poziomu hierarchii, modelu i metody uzgadniania.
 
 ro_poziomy <- rolling_miary_wezel |>
   dplyr::filter(
@@ -6602,10 +6574,8 @@ ro_poziomy <- rolling_zmiany(
   klucze = c("rodzina", "poziom")
 )
 
-# Pobieramy procentową zmianę średniego MASE
-# dla modelu ARIMA po uzgodnieniu metodą OLS
-# na najniższym poziomie hierarchii.
-# Wartość wykorzystamy w opisie wyników.
+# Pobieramy procentową zmianę średniego MASE względem BASE
+# dla prognoz ARIMA uzgodnionych metodą OLS na poziomie kategorii
 
 ols_kategorie_arima <- ro_poziomy |>
   dplyr::filter(
@@ -6619,11 +6589,6 @@ ols_kategorie_arima <- ro_poziomy |>
 # ============================================================
 # 4. Porównanie wyników z końcowym zbiorem testowym
 # ============================================================
-
-# Chcemy porównać wyniki walidacji kroczącej
-# z wynikami otrzymanymi na końcowym zbiorze testowym.
-# W obu przypadkach stosujemy te same horyzonty
-# oraz ten sam sposób obliczania metryk.
 
 # Do prognoz dołączamy rzeczywiste obserwacje
 # z końcowego zbioru testowego.
@@ -6685,14 +6650,6 @@ ro_test_12 <- ro_test |>
 # 5. Funkcje pomocnicze do opisu wyników
 # ============================================================
 
-# Formatujemy wartości liczbowe.
-# Domyślnie stosujemy trzy miejsca po przecinku.
-
-ro_fmt <- function(x, cyfry = 3) {
-  liczba(x, cyfry)
-}
-
-
 # Funkcja pobiera wartość wybranej metryki dla wskazanego
 # modelu, metody uzgadniania i horyzontu prognozy.
 # Domyślnie korzystamy z wyników walidacji kroczącej.
@@ -6726,7 +6683,7 @@ ro_wartosc <- function(
 
   # Zwracamy sformatowaną wartość.
 
-  ro_fmt(x[[miara]], cyfry)
+  liczba(x[[miara]], cyfry)
 }
 
 
@@ -6787,8 +6744,6 @@ W każdej kolejnej iteracji okno rozszerzano o `r rolling_ustawienia$krok_poczat
 ```{r rolling-schemat, results='asis'}
 
 # Przedstawiamy schemat walidacji kroczącej.
-# Wykres pokazuje, jak w kolejnych iteracjach
-# wydłużamy zbiór treningowy i przesuwamy okres oceny.
 
 renderuj_rysunki_pracy(
   wykresy = list(
@@ -6852,10 +6807,7 @@ ro_tabela_bazowa <- ro_baza |>
     RMSSE
   )
 
-# Wyświetlamy wyniki z dokładnością do trzech miejsc
-# po przecinku.
-# W każdej kolumnie pogrubiamy najniższą wartość błędu,
-# aby wskazać najlepszy model według danej metryki.
+# Wyświetlamy wyniki
 
 tabela_praca(
   dane = ro_tabela_bazowa,
@@ -6868,7 +6820,7 @@ tabela_praca(
 
 ```
 
-Najniższe MASE i RMSSE osiąga ETS. MIX nie poprawia jego wyniku: różnica MASE wynosi `r ro_fmt(ro_baza$MASE[ro_baza$rodzina == "MIX"] - ro_baza$MASE[ro_baza$rodzina == "ETS"])`. Wybór według RMSE na wcześniejszym roku nie gwarantuje przewagi w kolejnych okresach (tabela \ref{tab:rolling-bazowe-tabela}).
+Najniższe MASE i RMSSE osiąga ETS. MIX nie poprawia jego wyniku: różnica MASE wynosi `r liczba(ro_baza$MASE[ro_baza$rodzina == "MIX"] - ro_baza$MASE[ro_baza$rodzina == "ETS"], 3)`. Wybór według RMSE na wcześniejszym roku nie gwarantuje przewagi w kolejnych okresach (tabela \ref{tab:rolling-bazowe-tabela}).
 
 ```{r rolling-bazowe-rozklad, results='asis'}
 
@@ -6878,8 +6830,6 @@ Najniższe MASE i RMSSE osiąga ETS. MIX nie poprawia jego wyniku: różnica MAS
 
 # Wybieramy wyniki prognoz bazowych dla najdłuższego
 # analizowanego horyzontu.
-# Każdy punkt na wykresie będzie odpowiadał jednej iteracji
-# walidacji kroczącej.
 
 ro_pudelka <- ro_okna |>
   dplyr::filter(
@@ -6900,8 +6850,7 @@ ro_pudelka <- ro_okna |>
 
 ro_kolory <- wyglad$kolory$modele
 
-# Tworzymy wykres pudełkowy pokazujący rozkład
-# średnich błędów w kolejnych iteracjach rolling origin.
+# Tworzymy wykres pudełkowy
 
 g <- ggplot2::ggplot(
   ro_pudelka,
@@ -7024,7 +6973,7 @@ ro_bc_wykres <- ro_bc |>
 ro_bc_wykres <- ro_bc_wykres |>
   dplyr::mutate(
     opis = paste0(
-      ro_fmt(zmiana, 1),
+      liczba(zmiana, 1),
       "% (",
       wybor_bc,
       "/",
@@ -7340,7 +7289,7 @@ ro_poz_dlugie <- ro_poz_dlugie |>
   dplyr::mutate(
     miara = sub("zmiana_", "", miara),
     opis = paste0(
-      ro_fmt(ifelse(abs(zmiana) < 0.05, 0, zmiana), 1),
+      liczba(ifelse(abs(zmiana) < 0.05, 0, zmiana), 1),
       "%"
     )
   )
@@ -7514,7 +7463,7 @@ renderuj_rysunki_pracy(
 
 ```
 
-Największe wzrosty MASE dotyczą kategorii bazowych po zastosowaniu TD-H, MO-H i OLS. W ARIMA metoda OLS podnosi średni MASE kategorii o `r ro_fmt(ols_kategorie_arima, 1)`\%. WLS i MinT-Shrink obniżają MASE na wszystkich trzech poziomach ARIMA. W ETS i MIX ich korzyści dotyczą grup, podczas gdy na pozostałych poziomach błąd rośnie.
+Największe wzrosty MASE dotyczą kategorii bazowych po zastosowaniu TD-H, MO-H i OLS. W ARIMA metoda OLS podnosi średni MASE kategorii o `r liczba(ols_kategorie_arima, 1)`\%. WLS i MinT-Shrink obniżają MASE na wszystkich trzech poziomach ARIMA. W ETS i MIX ich korzyści dotyczą grup, podczas gdy na pozostałych poziomach błąd rośnie.
 
 
 \newpage
