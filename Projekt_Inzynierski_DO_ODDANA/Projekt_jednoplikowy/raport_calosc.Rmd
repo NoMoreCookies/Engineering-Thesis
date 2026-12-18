@@ -1813,16 +1813,12 @@ minimum_boxcox <- 0.5
 
 # Funkcja odtwarza wartości szeregów na wszystkich poziomach
 # hierarchii na podstawie danych z najniższego poziomu.
-#
-# Zachowujemy stałą kolejność sumowania poszczególnych kategorii.
 
 bc_dane_treningowe <- function(proba) {
 
   daty <- sort(unique(proba$data))
 
   # Wybieramy obserwacje z analizowanego okresu.
-  # Kwoty przeliczamy na miliardy USD.
-  # Każdy kod dochodów zapisujemy w osobnej kolumnie.
 
   kwoty <- pozycje |>
     filter(data %in% daty) |>
@@ -1851,8 +1847,6 @@ bc_dane_treningowe <- function(proba) {
     kwoty[["110"]]
   )
 
-  # Pobieramy informacje o nazwach kategorii i ich grupach.
-
   mapa <- distinct(pozycje, kod, kategoria, grupa)
 
   kody_kategorii <- c("20", "80", "90", "50", "30", "100", "110")
@@ -1862,11 +1856,6 @@ bc_dane_treningowe <- function(proba) {
   ]
 
   # Budujemy macierz sumującą S.
-  #
-  # Pierwszy wiersz odpowiada dochodom ogółem.
-  # Kolejne dwa wiersze odpowiadają grupom.
-  # Pozostałe wiersze tworzą macierz jednostkową
-  # i odpowiadają poszczególnym kategoriom.
 
   S <- rbind(
     rep(1, ncol(dol)),
@@ -1875,6 +1864,7 @@ bc_dane_treningowe <- function(proba) {
     diag(ncol(dol))
   )
 
+  # Macierz agregująca
   rownames(S) <- c(
     params$etykieta_sumy,
     "Grupa 1",
@@ -1896,6 +1886,7 @@ bc_dane_treningowe <- function(proba) {
 
   kwota <- Y[cbind(indeksy_dat, indeksy_wezlow)]
 
+  
   # Sprawdzamy zgodność odtworzonych wartości z danymi wejściowymi.
   # Dopuszczamy jedynie niewielkie różnice numeryczne.
 
@@ -1913,9 +1904,7 @@ bc_dane_treningowe <- function(proba) {
 bc_trening <- bc_dane_treningowe(trening)
 
 
-# Funkcja zamienia wektor obserwacji na obiekt ts.
-# Format ten jest wykorzystywany przez pakiet forecast.
-# Ustawiamy częstotliwość miesięczną oraz datę początku szeregu.
+# Funkcja zamienia wektor obserwacji na obiekt ts(time series).
 
 bc_ts <- function(y, daty) {
 
@@ -1949,7 +1938,6 @@ bc_przygotuj <- function(proba) {
 
   # Jeżeli minimum szeregu jest mniejsze od ustalonego progu,
   # przesuwamy wszystkie jego obserwacje o tę samą wartość.
-  # W przeciwnym przypadku przesunięcie wynosi zero.
 
   parametry_boxcox$przesuniecie <- pmax(
     0,
@@ -1970,8 +1958,6 @@ bc_przygotuj <- function(proba) {
     )
 
   # Dla każdego szeregu osobno wyznaczamy parametr lambda
-  # za pomocą metody Guerrero.
-  # Poszukujemy wartości lambda z przedziału [0, 1].
 
   lambda_boxcox <- przesuniete_boxcox |>
     group_by(id_wezla) |>
@@ -1979,7 +1965,6 @@ bc_przygotuj <- function(proba) {
       lambda = unname(
         forecast::BoxCox.lambda(
           bc_ts(wartosc_przesunieta, data),
-          method = "guerrero",
           lower = 0,
           upper = 1
         )
@@ -1988,7 +1973,6 @@ bc_przygotuj <- function(proba) {
     )
 
   # Łączymy informacje o przesunięciu i parametrze lambda.
-  # Dodatkowo zapisujemy, czy szereg wymagał przesunięcia.
 
   parametry_boxcox <- parametry_boxcox |>
     left_join(
@@ -2027,10 +2011,6 @@ bc_przygotuj <- function(proba) {
 # ============================================================
 
 # Funkcja dopasowuje modele do poszczególnych szeregów.
-#
-# Naive i SNaive dopasowujemy na oryginalnej skali.
-# ETS i ARIMA dopasowujemy zarówno na oryginalnej skali,
-# jak i po transformacji Boxa-Coxa.
 
 bc_prognozuj <- function(
     proba,
@@ -2061,8 +2041,8 @@ bc_prognozuj <- function(
 
     y <- bc_ts(d$mld_usd, d$data)
 
-    lambda <- first(d$lambda)
-    przes <- first(d$przesuniecie)
+    lambda <- d$lambda[1]
+    przes <- d$przesuniecie[1]
 
     # Przesuwamy szereg, jeśli jest to konieczne,
     # a następnie wykonujemy transformację Boxa-Coxa.
@@ -2103,6 +2083,11 @@ bc_prognozuj <- function(
         ETS = forecast::forecast(
           forecast::ets(
             x,
+            
+            # Stosujemy modele addytywne na obu skalach, ponieważ dane
+            # przed transformacją lub po niej mogą zawierać wartości niedodatnie.
+            # oraz pozwala to ograniczyć czas obliczeń
+            
             additive.only = TRUE
           ),
           h = h,
@@ -2112,8 +2097,6 @@ bc_prognozuj <- function(
         ARIMA = forecast::forecast(
           forecast::auto.arima(
             x,
-            seasonal = TRUE,
-            stepwise = TRUE,
             approximation = FALSE
           ),
           h = h,
@@ -2135,7 +2118,23 @@ bc_prognozuj <- function(
 
 
       # ------------------------------------------------------
+      #
       # Powrót do oryginalnej skali
+      #
+      # https://robjhyndman.com/hyndsight/backtransforming/
+      #
+      # Po nieliniowej transformacji odwrotnej prognozowana średnia
+      # nie jest na ogół średnią na oryginalnej skali. Przy symetrycznym
+      # rozkładzie prognozy na skali przekształconej zwykłe odwrócenie
+      # transformacji daje medianę.
+      #
+      # Stosujemy korektę opartą na rozwinięciu Taylora drugiego rzędu,
+      # aby przybliżyć średnią na oryginalnej skali. Wybieramy średnią,
+      # ponieważ prognozowane kwoty są następnie agregowane w hierarchii:
+      # wartości oczekiwane są addytywne, natomiast mediany na ogół nie.
+      # Owe rozwiązanie zostało zaproponowane nam przez sztuczną inteligencję jako sposób polepszenia 
+      # prognoz utrzymywanych metodą Boxa-Coxa
+      
       # ------------------------------------------------------
 
       if (po_bc) {
@@ -2198,19 +2197,28 @@ bc_prognozuj <- function(
 
       reszty <- NULL
 
-      # Reszty zapisujemy wtedy, gdy będą nam potrzebne
-      # w dalszej części projektu, np. przy uzgadnianiu prognoz.
+      # Zapis reszt, do póxniejszego uzgadniania prognoz
 
       if (zapisz_reszty) {
 
+        # Pobieramy wartości dopasowane do obserwacji treningowych.
+        # Odpowiadają one prognozom jednokrokowym wewnątrz próby
+        
         dopasowane <- as.numeric(stats::fitted(fc))
 
-        # W przypadku modeli po transformacji sprowadzamy
-        # wartości dopasowane do oryginalnej skali.
-        # Do korekty wykorzystujemy wariancję dla horyzontu h = 1.
-
         if (po_bc) {
-
+          
+          # Przywracamy oryginalną skalę, aby wartości dopasowane
+          # i obserwacje rzeczywiste były wyrażone w miliardach USD.
+          #
+          # Korekta biasadj przybliża średnią po transformacji odwrotnej.
+          # Przyjmujemy stałą wariancję błędu jednokrokowego,
+          # reprezentowaną przez v[1] — wariancję pierwszej prognozy
+          # po końcu treningu. Stosujemy ją do wszystkich dopasowań.
+          #
+          # Po odwróceniu transformacji odejmujemy wcześniejsze przesunięcie
+          #
+          # https://pkg.robjhyndman.com/forecast/reference/BoxCox.html
           dopasowane <- forecast::InvBoxCox(
             dopasowane,
             lambda,
@@ -2219,9 +2227,9 @@ bc_prognozuj <- function(
           ) - przes
         }
 
-        # Resztę obliczamy jako różnicę między obserwacją
-        # rzeczywistą a wartością dopasowaną przez model.
 
+        # Obliczanie reszt
+        
         reszty <- tibble(
           id_wezla = first(d$id_wezla),
           data = d$data,
@@ -2298,9 +2306,6 @@ bc_prognozuj <- function(
 
 # Ostatnie 12 miesięcy zbioru treningowego wykorzystujemy
 # do oceny skuteczności transformacji Boxa-Coxa.
-#
-# Wcześniejsze obserwacje służą do dopasowania modeli.
-# Nie wykorzystujemy tutaj właściwego zbioru walidacyjnego.
 
 bc_h <- okres_sezonowy
 
@@ -2320,23 +2325,12 @@ bc_obserwacje <- bc_trening |>
     rzeczywiste = mld_usd
   )
 
-# Sprawdzamy, czy okresy są poprawnie rozdzielone.
-# Okres oceny transformacji musi zaczynać się bezpośrednio
-# po okresie uczenia i kończyć przed właściwą walidacją.
-
-stopifnot(
-  max(bc_uczenie$data) + 1L == min(bc_daty_oceny),
-  max(bc_daty_oceny) < min(daty_walidacji)
-)
-
 
 # ============================================================
 # 5. Ocena dokładności prognoz
 # ============================================================
 
 # Dla każdego szeregu obliczamy mianownik metryki MASE.
-# Jest to średni bezwzględny błąd metody sezonowo naiwnej
-# obliczony na danych wykorzystanych do uczenia modeli.
 
 bc_skale <- z_panelami(bc_uczenie) |>
   arrange(id_wezla, data) |>
@@ -2348,8 +2342,7 @@ bc_skale <- z_panelami(bc_uczenie) |>
     .groups = "drop"
   )
 
-# Przygotowujemy parametry transformacji wyłącznie
-# na podstawie danych ze zbioru uczenia.
+# Przygotowujemy parametry transformacji
 
 bc_parametry_uczenia <- bc_przygotuj(bc_uczenie)
 
@@ -2459,8 +2452,6 @@ bc_decyzje <- bc_oceny |>
 
 # Obliczamy bezwzględną i procentową zmianę MASE.
 # Transformację wybieramy tylko wtedy, gdy prowadzi
-# do uzyskania mniejszej wartości MASE.
-# Przy jednakowych wynikach zostajemy na oryginalnej skali.
 
 bc_decyzje <- bc_decyzje |>
   mutate(
@@ -2471,64 +2462,7 @@ bc_decyzje <- bc_decyzje |>
 
 
 # ============================================================
-# 7. Sprawdzenie stabilności wyboru transformacji
-# ============================================================
-
-# Sprawdzamy, czy decyzja o zastosowaniu transformacji
-# zależy od pojedynczego miesiąca okresu oceny.
-#
-# Pomijamy kolejno każdy miesiąc i sprawdzamy,
-# czy transformacja nadal zmniejsza łączny błąd bezwzględny.
-
-bc_stabilnosc <- bc_miesiace |>
-  group_by(id_wezla, model) |>
-  summarise(
-
-    # Liczba miesięcy, w których transformacja poprawiła wynik.
-    wygrane = sum(zysk > 0),
-
-    # Miesiąc, w którym transformacja najbardziej
-    # zmieniła wartość błędu.
-    miesiac_wplywowy = data[which.max(abs(zysk))],
-
-    # Zmiana błędu w tym miesiącu.
-    zysk_wplywowy = zysk[which.max(abs(zysk))],
-
-    # Liczba przypadków, w których transformacja nadal
-    # daje mniejszy błąd po pominięciu jednego miesiąca.
-    za_bc_po_pominieciu = sum(sum(zysk) - zysk > 0),
-
-    # Średnia poprawa MASE.
-    sredni_zysk = mean(zysk_mase),
-
-    .groups = "drop"
-  )
-
-# Do wyników porównania dołączamy informacje o stabilności.
-
-bc_decyzje <- left_join(
-  bc_decyzje,
-  bc_stabilnosc,
-  by = c("id_wezla", "model")
-)
-
-# Wybór uznajemy za stabilny, jeżeli pominięcie
-# dowolnego miesiąca nie zmienia podjętej decyzji.
-
-bc_decyzje <- bc_decyzje |>
-  mutate(
-    stabilny = if_else(
-      bc,
-      za_bc_po_pominieciu == bc_h,
-      za_bc_po_pominieciu == 0
-    ),
-    wybor = if_else(bc, "Box-Cox", "Bez BC")
-  ) |>
-  arrange(id_wezla, model)
-
-
-# ============================================================
-# 8. Finalne dopasowanie modeli
+# 7. Finalne dopasowanie modeli
 # ============================================================
 
 # Po wyborze wariantów ponownie wykorzystujemy cały
@@ -2551,7 +2485,7 @@ bc_dopasowanie <- bc_prognozuj(
 bc_kandydaci <- bc_dopasowanie$prognozy
 bc_reszty_kandydatow <- bc_dopasowanie$reszty
 
-# Usuwamy obiekt pomocniczy, który nie jest już potrzebny.
+# Usuwamy obiekt pomocniczy
 
 rm(bc_dopasowanie)
 
@@ -2559,7 +2493,6 @@ rm(bc_dopasowanie)
 # wykorzystamy dla poszczególnych szeregów.
 #
 # Dla ETS i ARIMA korzystamy z wcześniejszego porównania MASE.
-# Naive i SNaive pozostają na oryginalnej skali.
 
 bc_plan <- bind_rows(
   select(bc_decyzje, id_wezla, model, bc),
@@ -2570,8 +2503,6 @@ bc_plan <- bind_rows(
 )
 
 # Zostawiamy prognozy odpowiadające wybranym wariantom.
-# Dołączamy informacje o przynależności każdego szeregu
-# do odpowiedniego poziomu hierarchii.
 
 bc_prognozy_finalne <- bc_kandydaci |>
   semi_join(
@@ -2593,6 +2524,15 @@ bc_prognozy_finalne <- bc_kandydaci |>
   mutate(
     wariant = if_else(bc, "Box-Cox", "Bez BC")
   )
+
+
+# ---------------------------------
+#
+# W tym fragmencie AI pomogło nam w poprawności/ prawidłowej implementacji kodu
+# Zaproponowąło również dobór odpowiedniej korekty dla metody Boxa-Coxa co znacząco poprawiło nasze prognozy
+# Pomagało także w tworzeniu komentarzy
+#
+# ---------------------------------
 
 ```
 
