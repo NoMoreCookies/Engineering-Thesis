@@ -71,7 +71,9 @@ params <- list(
 )
 
 # Poprawiamy skład tekstu w wygenerowanym pliku
-#----------------------------------------------------TEN FRAGMENT WYGENEROWAŁA NAM SZTUCZNA INTELIGENCJA (ODPOWIADA ON ZA UTRZYMANIE PRAWIDŁOWEJ TYPOGRAFII W WYGENEROWANYM PLIKU PDF)
+#----------------------------------------------------
+#TEN FRAGMENT PISANY BYŁ PRZY POMOCY SZTUCZNEJ INTELIGENCJI
+#(ODPOWIADA ON ZA UTRZYMANIE PRAWIDŁOWEJ TYPOGRAFII W WYGENEROWANYM PLIKU PDF)
 
 sciezka_typografii <- file.path(katalog_projektu, "raport_calosc_files", "typografia.lua")
 dir.create(dirname(sciezka_typografii), recursive = TRUE, showWarnings = FALSE)
@@ -172,7 +174,10 @@ miesiac <- function(x) {
 
 # Dobieramy kolor napisu do tła, aby podpisy były czytelne.
 # Dla ciemnego tła wybieramy biały, a dla jasnego ciemny napis.
-#----------------------------------------------------TEN FRAGMENT WYGENEROWAŁA NAM SZTUCZNA INTELIGENCJA (ODPOWIADA ON ZA UTRZYMANIE PRZEJRZYSTOŚCI NAPISÓW W TABELACH)
+#----------------------------------------------------
+#TEN FRAGMENT PISANY BYŁ PRZY POMOCY SZTUCZNEJ INTELIGENCJI 
+#(ODPOWIADA ON ZA UTRZYMANIE PRZEJRZYSTOŚCI NAPISÓW W TABELACH)
+
 kolor_etykiety <- function(tlo) {
   
   # Luminancja opisuje postrzeganą jasność koloru.
@@ -318,7 +323,10 @@ tabela_praca <- function(dane, podpis,
 # W podpisach mogą wystąpić znaki specjalne, np. %, _, &.
 # Zamieniamy je na bezpieczny zapis dla LaTeX-a
 
-#----------------------------------------------------TEN FRAGMENT WYGENEROWAŁA NAM SZTUCZNA INTELIGENCJA (ODPOWIADA ON ZA PRAWIDŁOWE FORMATOWANIE ZNAKÓW SPECJALNYCH)
+#----------------------------------------------------
+#TEN FRAGMENT PISANY BYŁ PRZY POMOCY SZTUCZNEJ INTELIGENCJI 
+#(ODPOWIADA ON ZA PRAWIDŁOWE FORMATOWANIE ZNAKÓW SPECJALNYCH)
+
 tekst_latex <- function(x) {
   slownik <- c("\\" = "\\textbackslash{}", "{" = "\\{", "}" = "\\}",
     "#" = "\\#", "$" = "\\$", "%" = "\\%", "&" = "\\&", "_" = "\\_",
@@ -348,7 +356,10 @@ tekst_html <- function(x) {
 # Funkcja zapisuje wykresy jako PDF lub PNG i dodaje je do raportu
 # z podpisem, numerem rysunku oraz źródłem.
 
-#----------------------------------------------------TEN FRAGMENT WYGENEROWAŁA NAM SZTUCZNA INTELIGENCJA (ODPOWIADA ON ZA PRAWIDŁOWE WYPISYWANIE WYKRESÓW)
+#----------------------------------------------------
+#TEN FRAGMENT PISANY BYŁ PRZY POMOCY SZTUCZNEJ INTELIGENCJI 
+#(ODPOWIADA ON ZA PRAWIDŁOWE WYPISYWANIE WYKRESÓW)
+
 renderuj_rysunki_pracy <- function(wykresy, podpis,
                                   zrodlo = "Opracowanie własne.",
                                   szerokosc = 7,
@@ -414,7 +425,9 @@ renderuj_rysunki_pracy <- function(wykresy, podpis,
 # Większe udziały podpisujemy wewnątrz pierścienia, natomiast
 # mniejsze na zewnątrz - dzięki temu etykiety są czytelniejsze.
 
-#----------------------------------------------------TEN FRAGMENT WYGENEROWAŁA NAM SZTUCZNA INTELIGENCJA (ODPOWIADA ON ZA PRAWIDŁOWE FORMATOWANIE WYKRESU KOŁOWEGO W POCZĄTKOWEJ CZĘSCI RAPORTU)
+#----------------------------------------------------
+#TEN FRAGMENT PISANY BYŁ PRZY POMOCY SZTUCZNEJ INTELIGENCJI 
+#(ODPOWIADA ON ZA PRAWIDŁOWE FORMATOWANIE WYKRESU KOŁOWEGO W POCZĄTKOWEJ CZĘSCI RAPORTU)
 
 wykres_kolowy <- function(dane, podpis,
                           zrodlo = "Opracowanie własne.",
@@ -1354,7 +1367,7 @@ sezony <- trening |>
 
 ## Udział kategorii w dochodach ogółem
 
-Strukturę dochodów federalnych USA opisano za pomocą procentowych udziałów kategorii w łącznych wpływach. Wykorzystano skumulowane dochody z pełnych lat kalendarzowych należących do okresu treningowego (2016–2024). Zapewnia to jednakową reprezentację wszystkich miesięcy roku i ogranicza wpływ sezonowości na oszacowanie struktury dochodów.
+Strukturę dochodów federalnych USA opisano za pomocą procentowych udziałów kategorii w łącznych wpływach. Wykorzystano skumulowane dochody z pełnych lat kalendarzowych należących do okresu treningowego (2016-2024). Zapewnia to jednakową reprezentację wszystkich miesięcy roku i ogranicza wpływ sezonowości na oszacowanie struktury dochodów.
 
 Pominięto rok 2015, dla którego obserwacje rozpoczynają się w marcu, oraz rok 2025, którego część treningowa obejmuje jedynie okres od stycznia do października. Pozostałe miesiące 2025 r. należą do zbioru walidacyjnego i nie zostały wykorzystane do wyznaczania udziałów.
 
@@ -1715,7 +1728,7 @@ para_wykresow_eda(
 Szereg wskazuje na wzrost poziomu, szczególnie po 2020 r., z osłabieniem
 w 2023 r. W cyklu rocznym dominuje kwietniowy szczyt, minimum przypada
 najczęściej na luty, a słabsze maksima m.in. na styczeń i wrzesień.
-W latach 2020–2021 maksimum przesuwa się na lipiec i maj.
+W latach 2020-2021 maksimum przesuwa się na lipiec i maj.
 
 Przebieg szeregu jest zbliżony do przebiegu Grupy 1, zarówno pod względem zmian poziomu, jak i terminów sezonowych maksimów. Jest to zgodne z dominującym udziałem podatków od osób fizycznych w dochodach tej grupy.
 
@@ -1739,7 +1752,7 @@ para_wykresow_eda(
 ```
 
 Widoczna jest tendencja wzrostowa z osłabieniem w 2021 r. W cyklu
-rocznym maksimum przypada najczęściej na kwiecień, a w latach 2023–2024
+rocznym maksimum przypada najczęściej na kwiecień, a w latach 2023-2024
 na czerwiec; częste minima występują w październiku. Niski czerwiec
 2021 r. i wysokie czerwce ostatnich pełnych lat wskazują na odstępstwa
 od dość powtarzalnego profilu. Wahania są mniej ostre niż w podatkach
@@ -2545,7 +2558,7 @@ bc_prognozy_finalne <- bc_kandydaci |>
 # ---------------------------------
 #
 # W tym fragmencie AI pomogło nam w poprawności/ prawidłowej implementacji kodu
-# Zaproponowąło również dobór odpowiedniej korekty dla metody Boxa-Coxa co znacząco poprawiło nasze prognozy
+# Zaproponowało również dobór odpowiedniej korekty dla metody Boxa-Coxa co znacząco poprawiło nasze prognozy
 # Pomagało także w tworzeniu komentarzy
 # Kod został przez nas zwalidowany
 #
@@ -3191,7 +3204,7 @@ naj_trudniejszy_04 <- zwyciezcy_04 |>
 
 # Dokładność prognoz bazowych
 
-Dla każdej pary szereg–model obliczono MASE prognoz bazowych na końcowym
+Dla każdej pary szereg-model obliczono MASE prognoz bazowych na końcowym
 zbiorze walidacyjnym. Tabela \ref{tab:tabela-mase-bazowy-04} zestawia wyniki modeli Naive, SNaive, ETS
 i ARIMA. Dla ETS i ARIMA zastosowano skalę wybraną wcześniej dla danego
 szeregu. Najniższy MASE wskazuje najtrafniejszy model dla danego szeregu.
@@ -4404,7 +4417,7 @@ bilans_metody_05 <- function(wariant) {
 
   bilans <- sprintf(
     paste0(
-      "Metoda zmieniła %d z %d par szereg–model. ",
+      "Metoda zmieniła %d z %d par szereg-model. ",
       "Spośród nich MASE spadł w %d, a wzrósł w %d."
     ),
     liczba_zmienionych,
@@ -4904,7 +4917,7 @@ wyniki_metody_05(
 
 **`r bilans_metody_05("WLS")`**
 
-WLS poprawia najwięcej pojedynczych par szereg–model spośród badanych metod. W ARIMA obniża MASE podatków od osób fizycznych do 0,416, ale podnosi błąd Grupy 2 do 2,041. W ETS średni MASE po węzłach spada z 1,490 do 1,483, a przy równych wagach poziomów rośnie z 1,154 do 1,158 (tabele \ref{tab:tabela-wls-05} i \ref{tab:tabela-srednich-mase-05}).
+WLS poprawia najwięcej pojedynczych par szereg-model spośród badanych metod. W ARIMA obniża MASE podatków od osób fizycznych do 0,416, ale podnosi błąd Grupy 2 do 2,041. W ETS średni MASE po węzłach spada z 1,490 do 1,483, a przy równych wagach poziomów rośnie z 1,154 do 1,158 (tabele \ref{tab:tabela-wls-05} i \ref{tab:tabela-srednich-mase-05}).
 
 ```{r wykres-wls-05, fig.height=2.2, fig.cap="Miesięczne zmiany błędów w parach o największym spadku i wzroście MASE. Osie pionowe mają różne skale."}
 
@@ -6943,7 +6956,7 @@ renderuj_rysunki_pracy(
 
 ```
 
-Okresy walidacyjne przesuwają się razem z końcem treningu i częściowo się pokrywają. Ostatnia prognoza kończy się w `r miesiac(max(rolling_prognozy$data))`, przed końcowym zbiorem testowym (`r miesiac(min(daty_walidacji))`–`r miesiac(max(daty_walidacji))`), nazywanym we wcześniejszych rozdziałach zbiorem walidacyjnym.
+Okresy walidacyjne przesuwają się razem z końcem treningu i częściowo się pokrywają. Ostatnia prognoza kończy się w `r miesiac(max(rolling_prognozy$data))`, przed końcowym zbiorem testowym (`r miesiac(min(daty_walidacji))`-`r miesiac(max(daty_walidacji))`), nazywanym we wcześniejszych rozdziałach zbiorem walidacyjnym.
 
 \newpage
 
@@ -7234,7 +7247,7 @@ g <- ggplot2::ggplot(
 
 renderuj_rysunki_pracy(
   wykresy = list(g),
-  podpis = "Box–Cox: zmiana MASE na wewnętrznych oknach 12-miesięcznych",
+  podpis = "Box-Cox: zmiana MASE na wewnętrznych oknach 12-miesięcznych",
   zrodlo = paste(
     "Opracowanie własne. Ujemnie: poprawa.",
     "W nawiasie liczba wyborów BC / liczba iteracji."
@@ -7855,9 +7868,9 @@ Wyniki zależały od modelu bazowego i okresu, na którym ocenialiśmy prognozy.
 
 Przy interpretacji tych wyników ważne jest rozróżnienie między **najniższym błędem po uzgodnieniu** a **największą poprawą względem bazy**. MASE zarówno dla prognoz bazowych, jak i uzgodnionych liczyliśmy względem rzeczywistych obserwacji. Dopiero potem sprawdzaliśmy, o ile po uzgodnieniu zmienił się błąd danego modelu. Na przykład w walidacji kroczącej przy 12 miesiącach zmiana MASE dla ARIMA z WLS wyniosła `r ro_wartosc("ARIMA", "WLS", "zmiana_MASE")`\%, a końcowy wynik to `r ro_wartosc("ARIMA", "WLS")`. Dla ETS z Bottom-Up zmiana wyniosła `r ro_wartosc("ETS", "BU", "zmiana_MASE")`\%, a końcowy MASE `r ro_wartosc("ETS", "BU")`. Uzgodnienie przyniosło większą poprawę dla ARIMA, ale dokładniejszą prognozę uzyskaliśmy z ETS (tabele \ref{tab:rolling-uzgadnianie-ets} i \ref{tab:rolling-uzgadnianie-arima}).
 
-W naszych danych Bottom-Up wypadał dobrze na tle Top-Down i Middle-Out. W walidacji kroczącej przy 12 miesiącach uzyskał od obu wariantów tych metod niższy średni MASE dla ETS, ARIMA i MIX (tabele \ref{tab:rolling-uzgadnianie-ets}–\ref{tab:rolling-uzgadnianie-mix}). Bottom-Up zachowuje prognozy siedmiu kategorii i przelicza trzy agregaty. Warianty historyczne Top-Down i Middle-Out zmieniają także prognozy kategorii, a właśnie tam często obserwowaliśmy duże wzrosty błędu. To pomaga zrozumieć wynik Bottom-Up. Uwzględnienie niezmienionych kategorii w średniej jest tu uzasadnione, bo chcemy ocenić dokładność całej hierarchii. Rysunek \ref{fig:rolling-poziomy-wykres-1} pozwala dodatkowo zobaczyć, na których poziomach każda metoda zmieniła błąd.
+W naszych danych Bottom-Up wypadał dobrze na tle Top-Down i Middle-Out. W walidacji kroczącej przy 12 miesiącach uzyskał od obu wariantów tych metod niższy średni MASE dla ETS, ARIMA i MIX (tabele \ref{tab:rolling-uzgadnianie-ets}-\ref{tab:rolling-uzgadnianie-mix}). Bottom-Up zachowuje prognozy siedmiu kategorii i przelicza trzy agregaty. Warianty historyczne Top-Down i Middle-Out zmieniają także prognozy kategorii, a właśnie tam często obserwowaliśmy duże wzrosty błędu. To pomaga zrozumieć wynik Bottom-Up. Uwzględnienie niezmienionych kategorii w średniej jest tu uzasadnione, bo chcemy ocenić dokładność całej hierarchii. Rysunek \ref{fig:rolling-poziomy-wykres-1} pozwala dodatkowo zobaczyć, na których poziomach każda metoda zmieniła błąd.
 
-Warto też zwrócić uwagę na wyniki WLS i MinT Shrink. Przy 12 miesiącach obie metody poprawiały średni MASE i RMSSE dla ETS, ARIMA i MIX w walidacji kroczącej. Empiryczny MinT również wypadał lepiej od OLS dla tych trzech rodzin, choć jego wynik względem bazy zależał od modelu i miary (tabele \ref{tab:rolling-uzgadnianie-ets}–\ref{tab:rolling-uzgadnianie-mix}). Na podstawie tych porównań widzimy, które metody warto wziąć pod uwagę w pierwszej kolejności. Istotność statystyczna różnic pozostaje otwarta, ponieważ w projekcie nie przeprowadziliśmy formalnego testu.
+Warto też zwrócić uwagę na wyniki WLS i MinT Shrink. Przy 12 miesiącach obie metody poprawiały średni MASE i RMSSE dla ETS, ARIMA i MIX w walidacji kroczącej. Empiryczny MinT również wypadał lepiej od OLS dla tych trzech rodzin, choć jego wynik względem bazy zależał od modelu i miary (tabele \ref{tab:rolling-uzgadnianie-ets}-\ref{tab:rolling-uzgadnianie-mix}). Na podstawie tych porównań widzimy, które metody warto wziąć pod uwagę w pierwszej kolejności. Istotność statystyczna różnic pozostaje otwarta, ponieważ w projekcie nie przeprowadziliśmy formalnego testu.
 
 ## Jak długość horyzontu wpływa na wyniki?
 
@@ -7869,6 +7882,6 @@ Horyzont miał znaczenie także dla wyboru metody uzgadniania. Dla ETS najlepszy
 
 Naszym zdaniem na podstawie tego projektu można wskazać metody, które warto przetestować, ale trudno polecić jeden model i jedną metodę dla każdego zbioru danych. Już w obrębie tej samej hierarchii najlepsze uzgodnienie zmieniało się między walidacją kroczącą a testem końcowym (tabela \ref{tab:rolling-porownanie-podzialow}). `r length(rolling_punkty)` iteracji pozwoliło nam sprawdzić różne okresy, jednak część okien się nakładała, a całe badanie dotyczyło jednego zbioru dochodów (rysunek \ref{fig:rolling-schemat-1}). Powtórzenie eksperymentu na innych danych pozwoliłoby sprawdzić, które zależności występują częściej.
 
-Podobną ostrożność uzasadnia porównanie z literaturą. W badaniu australijskiej turystyki Wickramasuriya i współautorzy uzyskali dla MinT Shrink najniższy RMSE wśród prognoz uzgodnionych na niemal wszystkich poziomach. U nas MinT Shrink również poprawiał wyniki w walidacji kroczącej, ale najniższy MASE osiągnął ETS z Bottom-Up (tabele \ref{tab:rolling-uzgadnianie-ets}–\ref{tab:rolling-uzgadnianie-mix}). Z kolei w przykładzie Hyndmana i Athanasopoulosa dla bazowych prognoz ETS zarówno MinT Shrink, jak i OLS osiągnęły niższy średni MASE niż Bottom-Up. [Wickramasuriya i in. (2019), sekcja 4](https://robjhyndman.com/papers/MinT.pdf#page=19). [Hyndman i Athanasopoulos (2021), tabela 11.2](https://otexts.com/fpp3/hierarchical-forecasting.html#tab:tourismaccuracy).
+Podobną ostrożność uzasadnia porównanie z literaturą. W badaniu australijskiej turystyki Wickramasuriya i współautorzy uzyskali dla MinT Shrink najniższy RMSE wśród prognoz uzgodnionych na niemal wszystkich poziomach. U nas MinT Shrink również poprawiał wyniki w walidacji kroczącej, ale najniższy MASE osiągnął ETS z Bottom-Up (tabele \ref{tab:rolling-uzgadnianie-ets}-\ref{tab:rolling-uzgadnianie-mix}). Z kolei w przykładzie Hyndmana i Athanasopoulosa dla bazowych prognoz ETS zarówno MinT Shrink, jak i OLS osiągnęły niższy średni MASE niż Bottom-Up. [Wickramasuriya i in. (2019), sekcja 4](https://robjhyndman.com/papers/MinT.pdf#page=19). [Hyndman i Athanasopoulos (2021), tabela 11.2](https://otexts.com/fpp3/hierarchical-forecasting.html#tab:tourismaccuracy).
 
 Najbardziej ogólny wniosek z naszego projektu dotyczy więc sposobu wyboru. Warto zacząć od modeli, które dobrze prognozują szeregi bazowe, przetestować dla nich kilka metod uzgadniania i porównać końcowe błędy przy tym samym horyzoncie. Jeżeli w zastosowaniu szczególnie ważny jest jeden poziom hierarchii, jego wynik warto sprawdzić osobno.
