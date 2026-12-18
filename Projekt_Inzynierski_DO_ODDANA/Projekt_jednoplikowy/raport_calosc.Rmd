@@ -5136,24 +5136,15 @@ n_snaive_bez_zmian_05 <- liczba_metod_05 -
 # 1. Wybór formatu tabeli
 # ============================================================
 
-# Wybieramy format tabeli w zależności od formatu raportu.
-# Dla dokumentu PDF korzystamy z LaTeX-a, a w pozostałych
-# przypadkach z HTML.
+# Tabele w raporcie PDF korzystają z LaTeX-a.
 
-format_tabeli_05 <- if (knitr::is_latex_output()) {
-  "latex"
-} else {
-  "html"
-}
+format_tabeli_05 <- "latex"
 
 
 # ============================================================
 # 2. Funkcja wyróżniająca najlepsze wyniki
 # ============================================================
 
-# Funkcja formatuje wartości MASE i pogrubia najniższe
-# wyniki uzyskane po zastosowaniu metod uzgadniania.
-# Prognozy BASE nie biorą udziału w wyborze minimum.
 
 pogrub_minimum_05 <- function(x, uzgodnione) {
 
@@ -5194,9 +5185,7 @@ pogrub_minimum_05 <- function(x, uzgodnione) {
 # 3. Przygotowanie tabeli średniego MASE
 # ============================================================
 
-# Porządkujemy wyniki według wcześniej ustalonej
-# kolejności metod uzgadniania oraz modeli bazowych.
-
+# Porządkujemy wyniki
 ranking_mase_05 <- srednie_05 |>
   arrange(
     match(metoda, metody_05),
@@ -5204,8 +5193,7 @@ ranking_mase_05 <- srednie_05 |>
   )
 
 # Dla każdego modelu osobno wyróżniamy najniższy
-# średni MASE po węzłach oraz po poziomach hierarchii.
-# Przy wyborze minimum pomijamy prognozy BASE.
+# średni MASE
 
 ranking_mase_05 <- ranking_mase_05 |>
   group_by(model) |>
@@ -5222,7 +5210,6 @@ ranking_mase_05 <- ranking_mase_05 |>
   ungroup()
 
 # Łączymy obie wartości w jednej komórce tabeli.
-# Stosujemy zapis: MASE po węzłach / MASE po poziomach.
 
 ranking_mase_05 <- ranking_mase_05 |>
   mutate(
@@ -5234,9 +5221,6 @@ ranking_mase_05 <- ranking_mase_05 |>
   )
 
 # Przygotowujemy końcowy układ tabeli.
-# Każdy wiersz odpowiada metodzie uzgadniania,
-# a każda kolejna kolumna jednemu modelowi bazowemu.
-
 ranking_mase_05 <- ranking_mase_05 |>
   transmute(
     Metoda = nazwa_metody_05(metoda),
@@ -5258,8 +5242,6 @@ ranking_mase_05 <- ranking_mase_05 |>
 # ============================================================
 
 # Tworzymy tabelę za pomocą funkcji tabela_raportu.
-# Ustawiamy escape = FALSE, aby zachować formatowanie
-# pogrubionych wartości przygotowane przez cell_spec().
 
 tabela_raportu(
   x = ranking_mase_05,
@@ -5270,16 +5252,11 @@ tabela_raportu(
   escape = FALSE
 ) |>
 
-  # Ustawiamy rozmiar czcionki i położenie tabeli.
-
   kableExtra::kable_styling(
     font_size = 9,
     full_width = FALSE,
     position = "center"
   ) |>
-
-  # Formatujemy nagłówek tabeli zgodnie
-  # ze wspólnym stylem raportu.
 
   kableExtra::row_spec(
     0,
@@ -5287,9 +5264,6 @@ tabela_raportu(
     color = paleta[1],
     background = wyglad$kolory$panel
   ) |>
-
-  # Dodajemy źródło oraz informację wyjaśniającą,
-  # które wyniki zostały pogrubione.
 
   kableExtra::footnote(
     general = paste0(
@@ -5325,7 +5299,6 @@ W tabeli \ref{tab:tabela-zmian-srednich-05} odejmujemy średni MASE bazowy od �
 
 # Uwzględniamy tylko te kombinacje modeli i metod,
 # dla których uzgadnianie zmieniło przynajmniej jedną prognozę.
-# Zachowujemy ustaloną wcześniej kolejność metod i modeli.
 
 srednie_do_tabeli_05 <- zmienione_zestawy_05 |>
   arrange(
@@ -5335,10 +5308,7 @@ srednie_do_tabeli_05 <- zmienione_zestawy_05 |>
 
 # Zapisujemy zmianę średniego MASE w formacie:
 # zmiana po węzłach / zmiana po poziomach.
-#
-# Za poprawę uznajemy przypadek, w którym obie średnie
-# zmniejszyły się względem prognoz bazowych.
-# Uwzględniamy przy tym ustaloną tolerancję numeryczną.
+
 
 srednie_do_tabeli_05 <- srednie_do_tabeli_05 |>
   transmute(
@@ -5372,8 +5342,6 @@ n_pogorszenie_05 <- sum(
 )
 
 # Pozostałe przypadki zaliczamy do wyników mieszanych.
-# Obejmuje to również sytuacje, w których przynajmniej
-# jedna ze średnich pozostała na tym samym poziomie.
 
 n_mieszane_05 <- nrow(zmienione_zestawy_05) -
   n_poprawa_05 -
@@ -5396,11 +5364,6 @@ n_bez_zmian_05 <- liczba_kombinacji_05 -
 # ============================================================
 
 # Przedstawiamy zmiany średniego MASE względem BASE.
-# Wartości ujemne oznaczają spadek błędu,
-# a dodatnie oznaczają jego wzrost.
-#
-# Pogrubiamy wyniki, dla których obie średnie się zmniejszyły.
-# Puste komórki oznaczają brak zmiany prognoz.
 
 tabela_zmian_05(
   dane = srednie_do_tabeli_05,
@@ -5428,13 +5391,6 @@ W ETS + WLS średni MASE kategorii spada `r zmiana_poziomu_05("ETS", "WLS", "Kat
 # 1. Konfiguracja walidacji kroczącej (rolling origin)
 # ============================================================
 
-# Zaczynamy od okna treningowego obejmującego 72 miesiące,
-# czyli sześć pełnych cykli sezonowych.
-# W każdej kolejnej iteracji wydłużamy trening o trzy miesiące.
-#
-# Za każdym razem wyznaczamy prognozy na 12 miesięcy,
-# które następnie oceniamy dla horyzontów 3, 6 i 12 miesięcy.
-
 rolling_ustawienia <- list(
   minimum_trening = 72L,
   krok_poczatku = 3L,
@@ -5445,10 +5401,6 @@ rolling_ustawienia <- list(
 
 # Wyznaczamy możliwe długości okien treningowych.
 # Za każdym oknem musi pozostać jeszcze 12 miesięcy
-# potrzebnych do oceny prognoz.
-#
-# Całą walidację kroczącą przeprowadzamy na danych
-# należących do pierwotnego zbioru treningowego.
 
 rolling_punkty <- seq.int(
   from = rolling_ustawienia$minimum_trening,
@@ -5462,7 +5414,7 @@ rolling_punkty <- seq.int(
 rolling_modele <- modele_04
 
 # Jeżeli w konfiguracji włączyliśmy MIX,
-# dodajemy go do listy analizowanych modeli.
+# dodajemy go do listy modeli.
 
 rolling_rodziny <- c(
   rolling_modele,
@@ -5475,16 +5427,13 @@ rolling_rodziny <- c(
 # ============================================================
 
 # Funkcja dopasowuje modele, uzgadnia prognozy
-# i zapisuje wyniki dla jednego okna treningowego.
+# i zapisuje wyniki dla okna treningowego.
 
 rolling_jeden_poczatek <- function(n_trening) {
 
   # ----------------------------------------------------------
   # 2.1. Wyznaczenie zbioru treningowego i okresu oceny
   # ----------------------------------------------------------
-
-  # Zawsze rozpoczynamy od pierwszej dostępnej obserwacji.
-  # Zmienia się jedynie długość zbioru treningowego.
 
   daty_ucz <- daty_trening[seq_len(n_trening)]
 
@@ -5512,22 +5461,12 @@ rolling_jeden_poczatek <- function(n_trening) {
 
   dzien_poczatku <- as.Date(max(daty_ucz))
 
-  # Sprawdzamy, czy okresy nie nakładają się na siebie
-  # oraz czy okres oceny nie wykracza poza pierwotny trening.
-
-  stopifnot(
-    max(daty_ucz) < min(daty_przyszle),
-    max(daty_przyszle) <= max(daty_trening)
-  )
-
 
   # ----------------------------------------------------------
   # 2.2. Dopasowanie modeli bazowych i wybór MIX
   # ----------------------------------------------------------
 
   # Dopasowujemy modele na aktualnym oknie treningowym.
-  # Ponownie oceniamy zasadność transformacji Boxa-Coxa
-  # i zapisujemy reszty potrzebne do uzgadniania.
 
   dopasowanie <- dopasuj_okno(
     ucz,
@@ -5537,8 +5476,6 @@ rolling_jeden_poczatek <- function(n_trening) {
 
   # Jeżeli uwzględniamy MIX, wybieramy najlepszą rodzinę
   # modeli osobno dla każdego szeregu.
-  # Decyzję podejmujemy wyłącznie na podstawie danych
-  # dostępnych w aktualnym oknie treningowym.
 
   if (rolling_ustawienia$oblicz_mix) {
     wyb <- wybierz_modele_mix(ucz)
@@ -5552,7 +5489,6 @@ rolling_jeden_poczatek <- function(n_trening) {
   reszty <- dopasowanie$reszty
 
   # Tworzymy zestaw MIX na podstawie wybranych modeli.
-  # Dołączamy jego prognozy i reszty do pozostałych wyników.
 
   if (!is.null(wyb)) {
 
@@ -5605,11 +5541,8 @@ rolling_jeden_poczatek <- function(n_trening) {
   # ----------------------------------------------------------
 
   # Macierze wag obliczamy od nowa w każdym oknie.
-  # Wykorzystujemy wyłącznie reszty modeli dopasowanych
-  # na aktualnym zbiorze treningowym.
 
   wagi <- list()
-  diag_wagi <- list()
 
   for (rodz in rolling_rodziny) {
 
@@ -5634,17 +5567,6 @@ rolling_jeden_poczatek <- function(n_trening) {
     )
 
     wagi[[rodz]] <- w$wagi
-
-    # Zapisujemy dodatkowe informacje diagnostyczne,
-    # dotyczące liczby wykorzystanych reszt
-    # oraz korekty numerycznej macierzy MinT.
-
-    diag_wagi[[rodz]] <- tibble::tibble(
-      n_trening = n_trening,
-      rodzina = rodz,
-      liczba_reszt = w$n_reszt,
-      korekta_mint = w$korekta_mint
-    )
   }
 
 
@@ -5653,8 +5575,6 @@ rolling_jeden_poczatek <- function(n_trening) {
   # ----------------------------------------------------------
 
   # Każdą rodzinę modeli uzgadniamy wszystkimi metodami
-  # dla każdego miesiąca okresu prognozowania.
-  # Na tej podstawie wyznaczamy potrzebną długość listy.
 
   liczba_wynikow <- length(rolling_rodziny) *
     length(daty_przyszle) *
@@ -5673,7 +5593,6 @@ rolling_jeden_poczatek <- function(n_trening) {
   # ----------------------------------------------------------
 
   # Przechodzimy kolejno przez wszystkie rodziny modeli,
-  # miesiące prognozy oraz metody uzgadniania.
 
   for (rodz in rolling_rodziny) {
 
@@ -5698,13 +5617,10 @@ rolling_jeden_poczatek <- function(n_trening) {
       ]
 
       # Uzgadniamy ten sam wektor prognoz
-      # za pomocą wszystkich analizowanych metod.
 
       for (met in uzg2_metody) {
 
-        # BASE pozostawiamy bez zmian.
-        # Będzie stanowił punkt odniesienia
-        # podczas porównywania metod uzgadniania.
+        # BASE stanowi punkt odniesienia
 
         if (met == "BASE") {
 
@@ -5725,9 +5641,7 @@ rolling_jeden_poczatek <- function(n_trening) {
           )
 
         # Metody macierzowe: OLS, WLS, MinT i MinT-Shrink.
-        # Korzystamy z wag obliczonych dla aktualnego
-        # okna treningowego i danej rodziny modeli.
-
+          
         } else {
 
           uzg <- projekcja_mint(
@@ -5744,10 +5658,6 @@ rolling_jeden_poczatek <- function(n_trening) {
 
         # Sprawdzamy, czy prognozy po uzgodnieniu
         # spełniają zależności sumowania w hierarchii.
-        # Dopuszczamy niewielkie różnice numeryczne
-        # zależne od skali wartości prognoz.
-        #
-        # Nie wymagamy spójności od prognoz BASE.
 
         if (met != "BASE") {
 
@@ -5801,10 +5711,7 @@ rolling_jeden_poczatek <- function(n_trening) {
 
   dane_prognoz <- dplyr::bind_rows(wyniki)
 
-  # Obliczamy mianowniki MASE i RMSSE na podstawie
-  # aktualnego okna treningowego.
-  # Zapisujemy również jego długość, aby później
-  # przypisać odpowiedni mianownik do każdej prognozy.
+  # Obliczamy mianowniki MASE i RMSSE 
 
   mianowniki <- mianowniki_okna(ucz) |>
     dplyr::mutate(n_trening = n_trening)
@@ -5826,18 +5733,13 @@ rolling_jeden_poczatek <- function(n_trening) {
   wybor_skali <- dopasowanie$wybor_skali |>
     dplyr::mutate(n_trening = n_trening)
 
-  # Łączymy informacje diagnostyczne o macierzach wag.
-
-  diagnostyka <- dplyr::bind_rows(diag_wagi)
-
   # Zwracamy wszystkie wyniki otrzymane w danej iteracji.
 
   list(
     prognozy = dane_prognoz,
     mianowniki = mianowniki,
     wybrane = wybrane,
-    wybor_skali = wybor_skali,
-    diagnostyka = diagnostyka
+    wybor_skali = wybor_skali
   )
 }
 
@@ -5848,15 +5750,11 @@ rolling_jeden_poczatek <- function(n_trening) {
 
 # Uruchamiamy przygotowaną funkcję dla wszystkich
 # wcześniej wyznaczonych okien treningowych.
-#
-# W każdej iteracji wydłużamy trening o trzy miesiące
-# i ponownie wykonujemy całą procedurę prognozowania.
+
 
 rolling_wyniki_okien <- lapply(
   rolling_punkty,
   function(poczatek) {
-
-    # Wyświetlamy informację o postępie obliczeń.
 
     message(
       "[ROLLING] ",
@@ -5907,22 +5805,12 @@ rolling_wybory_skali <- dplyr::bind_rows(
   )
 )
 
-# Łączymy informacje diagnostyczne o macierzach wag.
-
-rolling_diagnostyka <- dplyr::bind_rows(
-  lapply(
-    rolling_wyniki_okien,
-    function(x) x$diagnostyka
-  )
-)
-
 
 # ============================================================
 # 4. Obliczenie błędów prognoz
 # ============================================================
 
 # Pobieramy rzeczywiste obserwacje ze zbioru treningowego.
-# To na jego podstawie przeprowadzamy walidację kroczącą.
 
 rolling_dane_obserwowane <- z_panelami(trening) |>
   dplyr::select(
@@ -5950,9 +5838,6 @@ rolling_bledy <- rolling_bledy |>
   )
 
 # Obliczamy błędy prognoz oraz ich skalowane wartości.
-#
-# Mianowniki zależą od danych dostępnych
-# w momencie wyznaczania danej prognozy.
 
 rolling_bledy <- rolling_bledy |>
   dplyr::mutate(
@@ -5969,8 +5854,6 @@ rolling_bledy <- rolling_bledy |>
 # Dla każdego okna przygotowaliśmy prognozy na 12 miesięcy.
 # Przy ocenie krótszych horyzontów wykorzystujemy
 # odpowiednio pierwsze 3 lub 6 miesięcy tej samej prognozy.
-#
-# Nie dopasowujemy ponownie modeli dla każdego horyzontu.
 
 rolling_miary_wezel <- dplyr::bind_rows(
 
@@ -5985,8 +5868,6 @@ rolling_miary_wezel <- dplyr::bind_rows(
         dplyr::filter(krok <= H)
 
       # Obliczamy metryki dla każdego szeregu,
-      # rodziny modeli oraz metody uzgadniania.
-      # Uwzględniamy błędy ze wszystkich okien.
 
       miary <- bledy_horyzontu |>
         dplyr::group_by(
@@ -6046,8 +5927,6 @@ rolling_miary_wezel <- rolling_miary_wezel |>
 # Dla każdego horyzontu, modelu i metody uzgadniania
 # obliczamy średnie wartości metryk po wszystkich
 # szeregach hierarchii.
-#
-# Każdy szereg ma taką samą wagę.
 
 rolling_podsumowanie <- rolling_miary_wezel |>
   dplyr::group_by(

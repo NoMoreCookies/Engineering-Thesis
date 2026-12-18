@@ -305,7 +305,7 @@ n_snaive_bez_zmian_05 <- sum(metody_05 != "BASE") -
 ```
 
 ```{r tabela-srednich-mase-05}
-format_tabeli_05 <- if (knitr::is_latex_output()) "latex" else "html"
+format_tabeli_05 <- "latex"
 pogrub_minimum_05 <- function(x, uzgodnione) {
   wynik <- fmt05(x)
   najlepsze <- uzgodnione & abs(x - min(x[uzgodnione])) < tolerancja_mase_05
