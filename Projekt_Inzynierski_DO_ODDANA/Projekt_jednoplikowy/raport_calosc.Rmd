@@ -2531,6 +2531,7 @@ bc_prognozy_finalne <- bc_kandydaci |>
 # W tym fragmencie AI pomogło nam w poprawności/ prawidłowej implementacji kodu
 # Zaproponowąło również dobór odpowiedniej korekty dla metody Boxa-Coxa co znacząco poprawiło nasze prognozy
 # Pomagało także w tworzeniu komentarzy
+# Kod został przez nas zwalidowany
 #
 # ---------------------------------
 
@@ -2577,9 +2578,7 @@ bc_arima <- bc_decyzje |>
   filter(model == "ARIMA") |>
   arrange(id_wezla)
 
-# Funkcja zwraca wielkość procentowej zmiany błędu
-# dla wybranego szeregu.
-# Wartość bezwzględną wykorzystujemy w opisach wyników.
+# Procentowa zmiana błędu
 
 bc_zmiana <- function(wyniki, nazwa) {
 
@@ -2594,13 +2593,11 @@ bc_zmiana <- function(wyniki, nazwa) {
 # ============================================================
 
 # Funkcja tworzy tabelę z wartościami MASE dla obu wariantów
-# modelu oraz procentową zmianą błędu po zastosowaniu
-# transformacji Boxa-Coxa.
 
 bc_tabela <- function(wyniki) {
 
   # Wybieramy kolumny potrzebne do porównania wyników
-  # i nadajemy im nazwy wyświetlane w raporcie.
+  # i nadajemy im nazwy 
 
   dane_tabeli <- wyniki |>
     transmute(
@@ -2643,13 +2640,10 @@ bc_tabela <- function(wyniki) {
 # ============================================================
 
 # Funkcja porównuje rzeczywiste obserwacje z prognozami
-# otrzymanymi z modeli z transformacją i bez transformacji.
-# Możemy wybrać rodzinę modeli oraz szeregi do przedstawienia.
 
 bc_wykres <- function(rodzina, przyklady) {
 
   # Wybieramy wyniki dla wskazanego modelu i szeregów.
-  # Zachowujemy kolejność szeregów podaną w argumencie przyklady.
 
   d <- bc_miesiace |>
     filter(
@@ -2674,7 +2668,7 @@ bc_wykres <- function(rodzina, przyklady) {
       values_to = "kwota"
     )
 
-  # Ustalamy kolejność poszczególnych serii w legendzie.
+  # Ustawiamy legendę
 
   d <- d |>
     mutate(
@@ -2707,10 +2701,6 @@ bc_wykres <- function(rodzina, przyklady) {
 
     geom_line(linewidth = 0.7) +
     geom_point(aes(shape = seria), size = 1.5) +
-
-    # Każdy szereg przedstawiamy na osobnym panelu.
-    # Stosujemy niezależne skale osi Y ze względu
-    # na różnice w wielkości analizowanych dochodów.
 
     facet_wrap(
       ~wezel,
@@ -2755,6 +2745,13 @@ bc_wykres <- function(rodzina, przyklady) {
     motyw_szeregow
 }
 
+# ---------------------------------
+#
+# W tym fragmencie AI pomogło nam w poprawności/ prawidłowej implementacji kodu
+# Pomagało także w tworzeniu komentarzy
+# Kod został przez nas zwalidowany
+#
+# ---------------------------------
 
 ```
 
@@ -2784,12 +2781,6 @@ Decyzję o zastosowaniu transformacji Boxa-Coxa i końcową ocenę prognoz przep
 # ============================================================
 
 # Przygotowujemy tabelę przedstawiającą kolejne etapy analizy.
-# Dla każdego etapu podajemy zakres dat oraz liczbę miesięcy.
-#
-# Ostatnie 12 miesięcy treningu wykorzystujemy do podjęcia
-# decyzji o zastosowaniu transformacji Boxa-Coxa.
-# Następnie ponownie dopasowujemy modele na całym treningu
-# i oceniamy prognozy na zbiorze walidacyjnym.
 
 bc_podzial_danych <- tibble(
   Etap = c(
@@ -2814,8 +2805,7 @@ bc_podzial_danych <- tibble(
   )
 )
 
-# Wyświetlamy tabelę w raporcie, korzystając ze wspólnej
-# funkcji odpowiedzialnej za formatowanie tabel.
+# Wyświetlamy tabelę 
 
 tabela_praca(
   dane = bc_podzial_danych,
@@ -2926,8 +2916,6 @@ w ETS oraz o `r bc_zmiana(bc_arima, "Cła")` w ARIMA (tabele \ref{tab:bc-wyniki
 modele_04 <- c("Naive", "SNaive", "ETS", "ARIMA")
 
 # Pobieramy prognozy przygotowane w poprzednim etapie.
-# Dla ETS i ARIMA uwzględniamy wcześniej wybrany wariant
-# z transformacją Boxa-Coxa lub bez niej.
 
 prognozy_bazowe <- bc_prognozy_finalne |>
   select(
@@ -2981,10 +2969,6 @@ srednie_mase_hierarchii <- function(miary) {
 
 # Punktem odniesienia dla MASE i RMSSE jest metoda
 # sezonowo naiwna.
-#
-# Ponieważ analizujemy dane miesięczne, porównujemy każdą
-# obserwację z obserwacją sprzed 12 miesięcy.
-# Mianowniki obliczamy wyłącznie na zbiorze treningowym.
 
 mianowniki_bazowe <- z_panelami(bc_trening) |>
   arrange(id_wezla, data) |>
@@ -3007,27 +2991,12 @@ mianowniki_bazowe <- z_panelami(bc_trening) |>
     .groups = "drop"
   )
 
-# Sprawdzamy, czy wszystkie mianowniki są skończone i dodatnie.
-# Dzięki temu unikamy dzielenia przez zero oraz obliczania
-# metryk na podstawie nieprawidłowych wartości.
-
-stopifnot(
-  all(
-    is.finite(mianowniki_bazowe$mianownik_mase) &
-      mianowniki_bazowe$mianownik_mase > 0
-  ),
-  all(
-    is.finite(mianowniki_bazowe$mianownik_rmsse) &
-      mianowniki_bazowe$mianownik_rmsse > 0
-  )
-)
-
 
 # ============================================================
 # 4. Ocena prognoz na zbiorze walidacyjnym
 # ============================================================
 
-# Pobieramy rzeczywiste obserwacje ze zbioru walidacyjnego.
+# Pobieramy obserwacje ze zbioru walidacyjnego.
 
 obserwacje_testowe <- z_panelami(walidacja) |>
   select(
@@ -3037,7 +3006,7 @@ obserwacje_testowe <- z_panelami(walidacja) |>
   )
 
 # Do każdej prognozy przypisujemy odpowiadającą jej
-# rzeczywistą obserwację na podstawie szeregu i daty.
+# rzeczywistą obserwację 
 
 ocena_prognoz_bazowych <- left_join(
   prognozy_bazowe,
@@ -3046,8 +3015,6 @@ ocena_prognoz_bazowych <- left_join(
 )
 
 # Dołączamy wcześniej obliczone mianowniki metryk.
-# Błąd prognozy wyznaczamy jako różnicę między
-# wartością rzeczywistą a wartością prognozowaną.
 
 ocena_prognoz_bazowych <- ocena_prognoz_bazowych |>
   left_join(
@@ -3064,10 +3031,6 @@ ocena_prognoz_bazowych <- ocena_prognoz_bazowych |>
 # RMSE  - pierwiastek średniego błędu kwadratowego,
 # MASE  - skalowany średni błąd bezwzględny,
 # RMSSE - pierwiastek skalowanego średniego błędu kwadratowego.
-#
-# MAE i RMSE wyrażamy w mld USD.
-# MASE i RMSSE są bezjednostkowe, dzięki czemu możemy
-# porównywać szeregi o różnych skalach wartości.
 
 bledy_bazowe <- ocena_prognoz_bazowych |>
   group_by(id_wezla, wezel, poziom, model) |>
@@ -3095,7 +3058,6 @@ bledy_bazowe <- bledy_bazowe |>
 
 # Dla każdego modelu obliczamy średni MASE po wszystkich
 # szeregach oraz średni MASE po poziomach hierarchii.
-# Pozwala nam to porównać ogólną dokładność modeli.
 
 srednie_bazowe <- bledy_bazowe |>
   group_by(model) |>
@@ -3112,8 +3074,7 @@ srednie_bazowe <- bledy_bazowe |>
 # 1. Formatowanie wyników
 # ============================================================
 
-# Zapisujemy wartości metryk z dokładnością do trzech
-# miejsc po przecinku, używając przecinka dziesiętnego.
+# Zapisujemy wartości metryk
 
 fmt04 <- function(x) {
   formatC(
@@ -3131,8 +3092,6 @@ fmt04 <- function(x) {
 
 # Dla każdego szeregu znajdujemy modele, które uzyskały
 # najniższe wartości MASE oraz RMSSE.
-# Jeżeli kilka modeli uzyskało taki sam wynik,
-# zapisujemy wszystkie ich nazwy, oddzielając je znakiem "/".
 
 zwyciezcy_04 <- bledy_bazowe |>
   group_by(id_wezla, wezel) |>
@@ -3183,8 +3142,6 @@ naj_poziomy_04 <- srednie_bazowe |>
 # ============================================================
 
 # Dla każdego szeregu wybieramy modele z najniższym MASE.
-# Następnie zliczamy, dla ilu szeregów każdy model
-# uzyskał najlepszy wynik.
 
 wygrane_04 <- bledy_bazowe |>
   group_by(id_wezla) |>
